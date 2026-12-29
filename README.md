@@ -4,7 +4,7 @@
 
 # WatchRoomy
 
-**Watch local movies and videos together in your browser—with synchronized playback, client-side WebVTT subtitles, and room chat, without re-encoding video pixels.**
+**Watch local movies and YouTube videos together in your browser—with synchronized playback, shared Up Next queue, client-side WebVTT subtitles, and room chat, without re-encoding video pixels.**
 
 [![GitHub Release](https://img.shields.io/github/v/release/jahongirxdy/WatchRoomy?style=flat-square&color=10b981)](https://github.com/jahongirxdy/WatchRoomy/releases/latest)
 [![Build & Release](https://img.shields.io/github/actions/workflow/status/jahongirxdy/WatchRoomy/release.yml?style=flat-square&label=build)](https://github.com/jahongirxdy/WatchRoomy/actions/workflows/release.yml)
@@ -24,7 +24,8 @@ Only the host runs **WatchRoomy**—guests join directly in their browser using 
 | Capability | How It Works |
 | --- | --- |
 | **Zero Video Re-encoding** | Serves local files directly via async HTTP `Range` requests (`206 Partial Content`), or performs an optional lossless video stream-copy remux (`-c:v copy`, stereo AAC audio fallback, `-movflags +faststart`) without altering your source file. |
-| **Client-Side Subtitles** | Loads `.srt` and `.vtt` via `--sub`, `--extract-subs` (extracts text tracks from MKV/MP4), or drag-and-drop upload (up to 5 MB). Auto-detects UTF-8, CP1251, Windows-1252, and Latin-1, sanitizes cue styling, and supports live `±0.5s` timing offsets. |
+| **YouTube & Shared Queue** | Paste any YouTube link or search YouTube directly in-app (no API key required) from either the host or guest browser. Includes a shared **Up Next** queue with auto-advance, per-viewer YouTube Quality & CC controls, and `Lock Controls` support (guests can still add to queue while locked). |
+| **Client-Side Subtitles** | For local movies, loads `.srt` and `.vtt` via `--sub`, `--extract-subs` (extracts text tracks from MKV/MP4), or drag-and-drop upload (up to 5 MB). Auto-detects UTF-8, CP1251, Windows-1252, and Latin-1, sanitizes cue styling, and supports live `±0.5s` timing offsets. |
 | **Authoritative Sync** | 3-ping RTT clock calibration, smooth playback-rate drift nudging (`0.96x` / `1.04x`), automatic hard seeks when drift exceeds 2s, buffering indicators, host control lock, and reconnect recovery. |
 | **Token-Gated Security** | Separate `room_token` (`?token=` or `HttpOnly` `SameSite=Lax` cookie across HTTP and WebSocket routes) and `host_token` (kept out of guest invite links). |
 | **In-App Update Alerts** | Host-only startup & manual update check against GitHub Releases—notifies you in the top bar when a new version is available with a direct link to download. |
@@ -153,14 +154,14 @@ Build a release package locally for your current OS:
 
 ```bash
 pip install pyinstaller
-python packaging/build.py --version 1.0.1
+python packaging/build.py --version 1.1.0
 ```
 
 Artifacts are written to `dist/release/`. Pushing a `v*` tag triggers [the GitHub Actions release workflow](.github/workflows/release.yml) to build Windows, macOS, and Linux packages and publish them to **GitHub Releases**:
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 <div align="center">

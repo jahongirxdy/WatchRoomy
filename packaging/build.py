@@ -33,7 +33,7 @@ def _normalize_arch() -> str:
 def _read_default_version() -> str:
     runtime_py = PROJECT_ROOT / "app" / "runtime.py"
     match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', runtime_py.read_text(encoding="utf-8"), re.M)
-    return match.group(1) if match else "1.0.1"
+    return match.group(1) if match else "1.1.0"
 
 
 def _find_iscc() -> str | None:
@@ -211,12 +211,12 @@ def main(argv: list[str] | None = None) -> int:
         "--version",
         type=str,
         default=os.environ.get("WATCHROOMY_VERSION", "") or _read_default_version(),
-        help="Release version (e.g. 1.0.1 or v1.0.1)",
+        help="Release version (e.g. 1.1.0 or v1.1.0)",
     )
     parser.add_argument("--skip-installer", action="store_true", help="Skip Inno Setup installer on Windows")
     args = parser.parse_args(argv)
 
-    version = args.version.lstrip("v").strip() or "1.0.1"
+    version = args.version.lstrip("v").strip() or "1.1.0"
     arch = _normalize_arch()
 
     runtime_py = PROJECT_ROOT / "app" / "runtime.py"

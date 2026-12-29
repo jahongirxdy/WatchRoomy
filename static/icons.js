@@ -118,6 +118,24 @@ const ICON_PATHS = {
     '<polyline points="7 10 12 15 17 10"/>',
     '<line x1="12" y1="15" x2="12" y2="3"/>',
   ],
+  youtube: [
+    '<rect x="2" y="5" width="20" height="14" rx="4"/>',
+    '<polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/>',
+  ],
+  search: [
+    '<circle cx="11" cy="11" r="7"/>',
+    '<line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  ],
+  trash: [
+    '<polyline points="3 6 5 6 21 6"/>',
+    '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+    '<path d="M10 11v6"/>',
+    '<path d="M14 11v6"/>',
+  ],
+  skipNext: [
+    '<polygon points="5,4 15,12 5,20" fill="currentColor" stroke="none"/>',
+    '<line x1="19" y1="5" x2="19" y2="19"/>',
+  ],
 };
 
 export function createIcon(name, size = 16, className = "") {

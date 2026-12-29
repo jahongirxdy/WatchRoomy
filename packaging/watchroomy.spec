@@ -10,7 +10,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
-APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.0.1").lstrip("v")
+APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.1.0").lstrip("v")
 
 hiddenimports = [
     *collect_submodules("uvicorn"),
@@ -26,6 +26,7 @@ hiddenimports = [
     "app.shortcuts",
     "app.subtitles",
     "app.updater",
+    "app.youtube",
 ]
 
 try:

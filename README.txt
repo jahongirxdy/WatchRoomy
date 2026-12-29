@@ -48,12 +48,17 @@ What happens automatically on your first run:
 Step 1 — Pick your name:
   - Type your display name in the browser tab and click "Enter Room".
 
-Step 2 — Choose your movie:
-  - Click "Add Movie" in the middle of the screen.
-  - Pick your movie file from your computer (or click "Browse Folder").
-  - If the movie is an .mkv or uses surround sound, WatchRoomy quickly
+Step 2 — Choose your movie or YouTube video:
+  - Local file (Host): Click "Add Movie" in the middle of the screen and
+    pick a video file from your computer (or click "Browse Folder").
+    If the movie is an .mkv or uses surround sound, WatchRoomy quickly
     prepares a browser-friendly copy automatically without changing video
     quality.
+  - YouTube (Host or Friend): Click "YouTube" at the top (or
+    "YouTube / Search" on the start screen) to paste a YouTube link or
+    search videos, play immediately, or add to the shared Up Next queue.
+    Each person can adjust YouTube Quality (gear icon) and Captions (CC)
+    for themselves without changing it for others.
 
 Step 3 — Invite your friend:
   - Same Wi-Fi / Tailscale: click "Invite" at the top of the page and
@@ -65,12 +70,13 @@ Step 3 — Invite your friend:
       Wait a few seconds for the "Guest URL" (https://...trycloudflare.com/?token=...)
       to appear in the window, then send that link to your friend.
 
-Step 4 — Add subtitles (optional):
+Step 4 — Add subtitles for local movies (optional):
   - External subtitle files in your folder are NOT added automatically.
-  - To load subtitles (.srt or .vtt), either:
+  - To load subtitles (.srt or .vtt) on a local movie, either:
       * Drag and drop the subtitle file directly onto the video, OR
       * Click "CC" at the bottom-right of the video -> "Upload .srt / .vtt".
   - If subtitles are early or late, use -0.5s / +0.5s inside the CC menu.
+  - For YouTube videos, use YouTube's built-in CC button inside the player.
 
 
 ------------------------------------------------------------------------

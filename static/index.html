@@ -69,6 +69,70 @@
         </div>
       </div>
 
+      <!-- YouTube Search, Link & Up Next Queue Modal (Host + Guests) -->
+      <div id="youtube-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="yt-modal-title" hidden>
+        <div class="browser-card yt-modal-card">
+          <div class="browser-header">
+            <div>
+              <div id="yt-modal-title" class="popover-title">YOUTUBE &amp; UP NEXT QUEUE</div>
+              <div class="yt-modal-sub">Paste a YouTube link or search videos to watch together in sync.</div>
+            </div>
+            <button id="yt-close-btn" type="button" class="icon-btn" aria-label="Close YouTube panel">
+              <span class="icon-slot" data-icon="close" data-size="16"></span>
+            </button>
+          </div>
+
+          <div id="yt-lock-note" class="yt-lock-note mono" hidden>
+            Controls are locked to the host — videos you pick will be added to Up Next.
+          </div>
+
+          <form id="yt-search-form" class="yt-search-form">
+            <input
+              id="yt-query-input"
+              type="text"
+              placeholder="Paste YouTube URL or search videos…"
+              autocomplete="off"
+              aria-label="YouTube URL or search query"
+            />
+            <button id="yt-search-btn" type="submit" class="btn btn-primary btn-sm">
+              <span class="icon-slot" data-icon="search" data-size="14"></span>
+              <span>Search</span>
+            </button>
+          </form>
+
+          <div id="yt-error" class="form-error" role="alert" hidden></div>
+
+          <div id="yt-url-preview" class="yt-url-preview" hidden>
+            <img id="yt-preview-thumb" class="yt-thumb" alt="" />
+            <div class="yt-item-meta">
+              <div id="yt-preview-title" class="yt-item-title"></div>
+              <div id="yt-preview-channel" class="yt-item-sub mono"></div>
+            </div>
+            <div class="yt-item-actions">
+              <button id="yt-preview-play-btn" type="button" class="btn btn-primary btn-xs">Play Now</button>
+              <button id="yt-preview-queue-btn" type="button" class="btn btn-ghost btn-xs">+ Queue</button>
+            </div>
+          </div>
+
+          <div class="yt-scroll-area">
+            <div id="yt-results-section" class="yt-section" hidden>
+              <div class="yt-section-head">
+                <span class="popover-title">SEARCH RESULTS</span>
+              </div>
+              <div id="yt-results-list" class="yt-list"></div>
+            </div>
+
+            <div id="yt-queue-section" class="yt-section">
+              <div class="yt-section-head">
+                <span id="yt-queue-heading" class="popover-title">UP NEXT (0)</span>
+                <button id="yt-queue-clear-btn" type="button" class="btn btn-ghost btn-xs" hidden>Clear Queue</button>
+              </div>
+              <div id="yt-queue-list" class="yt-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Top Minimal Bar -->
       <header id="top-bar">
         <div class="top-left">
@@ -99,6 +163,12 @@
           <button id="change-movie-btn" type="button" class="btn btn-ghost btn-sm" hidden title="Pick a different local movie">
             <span class="icon-slot" data-icon="film" data-size="14"></span>
             <span>Change Movie</span>
+          </button>
+
+          <button id="youtube-open-btn" type="button" class="btn btn-ghost btn-sm" title="Search or paste a YouTube link &amp; view queue">
+            <span class="icon-slot" data-icon="youtube" data-size="15"></span>
+            <span>YouTube</span>
+            <span id="queue-count-badge" class="badge-count mono" hidden>0</span>
           </button>
         </div>
 
@@ -205,6 +275,9 @@
       <main id="workspace">
         <section id="player-shell" tabindex="-1">
           <video id="video-el" playsinline preload="metadata"></video>
+          <div id="yt-player-wrap" class="yt-player-wrap" hidden>
+            <div id="yt-player"></div>
+          </div>
 
           <!-- Empty State (no movie loaded yet) -->
           <div id="empty-stage" class="empty-stage" hidden>
@@ -212,22 +285,28 @@
               <div class="empty-icon-wrap">
                 <span class="icon-slot" data-icon="film" data-size="28"></span>
               </div>
-              <h2 id="empty-title" class="empty-title">No movie loaded</h2>
+              <h2 id="empty-title" class="empty-title">No video loaded</h2>
               <p id="empty-subtitle" class="empty-subtitle">
-                Choose a local video file to start streaming directly from disk—zero video re-encoding.
+                Stream a local file from disk or watch YouTube videos together—synced in real time.
               </p>
-              <div id="empty-host-actions" class="empty-actions" hidden>
-                <button id="add-movie-btn" type="button" class="btn btn-primary btn-lg">
-                  <span class="icon-slot" data-icon="plus" data-size="16"></span>
-                  <span>Add Movie</span>
-                </button>
-                <button id="browse-files-btn" type="button" class="btn btn-ghost btn-lg">
-                  <span class="icon-slot" data-icon="folder" data-size="16"></span>
-                  <span>Browse Folder</span>
+              <div class="empty-actions">
+                <div id="empty-host-actions" class="empty-actions-group" hidden>
+                  <button id="add-movie-btn" type="button" class="btn btn-primary btn-lg">
+                    <span class="icon-slot" data-icon="plus" data-size="16"></span>
+                    <span>Add Movie</span>
+                  </button>
+                  <button id="browse-files-btn" type="button" class="btn btn-ghost btn-lg">
+                    <span class="icon-slot" data-icon="folder" data-size="16"></span>
+                    <span>Browse Folder</span>
+                  </button>
+                </div>
+                <button id="empty-youtube-btn" type="button" class="btn btn-ghost btn-lg">
+                  <span class="icon-slot" data-icon="youtube" data-size="17"></span>
+                  <span>YouTube / Search</span>
                 </button>
               </div>
               <div id="empty-guest-note" class="empty-guest-note mono" hidden>
-                Waiting for the host to choose a movie…
+                Paste a YouTube link or search above—or wait for the host to choose a local movie.
               </div>
             </div>
           </div>
@@ -265,6 +344,7 @@
             <div class="action-overlay-btns">
               <button id="error-reload-btn" type="button" class="btn btn-ghost btn-sm">Reload Stream</button>
               <button id="error-remux-btn" type="button" class="btn btn-primary btn-sm" hidden>Stream-Copy Remux to MP4</button>
+              <button id="error-next-queue-btn" type="button" class="btn btn-primary btn-sm" hidden>Skip to Next in Queue</button>
             </div>
           </div>
 

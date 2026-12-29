@@ -7,6 +7,8 @@ import asyncio
 import logging
 import secrets
 import sys
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +32,12 @@ from app.room import RoomManager
 from app.runtime import APP_VERSION, bundle_root, default_cache_dir
 from app.subtitles import MAX_SUBTITLE_BYTES, SubtitleError, SubtitleManager
 from app.updater import get_cached_update_status
+from app.youtube import (
+    YouTubeError,
+    fetch_youtube_metadata,
+    parse_youtube_url,
+    search_youtube,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -83,6 +91,25 @@ def create_app(
     room_manager: RoomManager,
 ) -> FastAPI:
     remux_lock = asyncio.Lock()
+    yt_rate_hits: dict[str, deque[float]] = defaultdict(deque)
+    YT_RATE_WINDOW_SEC = 30.0
+    YT_RATE_MAX_HITS = 15
+
+    def _check_yt_rate_limit(request: Request, bucket: str) -> JSONResponse | None:
+        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = fwd or (request.client.host if request.client else "unknown")
+        key = f"{bucket}:{client_ip}"
+        now = time.monotonic()
+        hits = yt_rate_hits[key]
+        while hits and (now - hits[0]) > YT_RATE_WINDOW_SEC:
+            hits.popleft()
+        if len(hits) >= YT_RATE_MAX_HITS:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Too many YouTube requests. Please wait a few seconds and try again."},
+            )
+        hits.append(now)
+        return None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -153,9 +180,47 @@ def create_app(
     @app.api_route("/api/video", methods=["GET", "HEAD"])
     async def video_stream(request: Request) -> Response:
         active_info = room_manager.media_info
-        if active_info is None:
-            return Response(status_code=404, content="No movie selected yet.")
+        if active_info is None or getattr(active_info, "source_type", "local") != "local":
+            return Response(status_code=404, content="No local movie selected.")
         return await stream_video_response(request, active_info.path, active_info.mime_type)
+
+    @app.get("/api/youtube/search")
+    async def youtube_search_endpoint(request: Request, q: str = "") -> JSONResponse:
+        limited = _check_yt_rate_limit(request, "search")
+        if limited is not None:
+            return limited
+        query = q.strip()
+        if not query:
+            return JSONResponse(status_code=400, content={"error": "Enter a search query."})
+        try:
+            results = await asyncio.to_thread(search_youtube, query, limit=12)
+        except YouTubeError as exc:
+            return JSONResponse(status_code=exc.status_code, content={"error": str(exc)})
+        return JSONResponse(status_code=200, content={"results": results})
+
+    @app.post("/api/youtube/resolve")
+    async def youtube_resolve_endpoint(request: Request) -> JSONResponse:
+        limited = _check_yt_rate_limit(request, "resolve")
+        if limited is not None:
+            return limited
+        try:
+            body = await request.json()
+            raw_url = body.get("url") if isinstance(body, dict) else None
+        except Exception:
+            raw_url = None
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            return JSONResponse(status_code=400, content={"error": "Paste a YouTube link or video ID."})
+
+        parsed = parse_youtube_url(raw_url)
+        if not parsed:
+            return JSONResponse(status_code=400, content={"error": "Not a recognized YouTube URL or video ID."})
+        video_id, start_sec = parsed
+        try:
+            meta = await asyncio.to_thread(fetch_youtube_metadata, video_id)
+        except YouTubeError as exc:
+            return JSONResponse(status_code=exc.status_code, content={"error": str(exc)})
+        meta["start_sec"] = start_sec
+        return JSONResponse(status_code=200, content=meta)
 
     @app.get("/api/subtitles/{sub_id}.vtt")
     async def get_subtitle_vtt(sub_id: str) -> Response:
@@ -369,8 +434,13 @@ def create_app(
         if not _is_host_request(request, config.host_token):
             return JSONResponse(status_code=403, content={"error": "Host authentication required."})
 
-        if config.movie_path is None or config.original_media_info is None or room_manager.media_info is None:
-            return JSONResponse(status_code=400, content={"error": "No movie is currently loaded."})
+        if (
+            config.movie_path is None
+            or config.original_media_info is None
+            or room_manager.media_info is None
+            or getattr(room_manager.media_info, "source_type", "local") != "local"
+        ):
+            return JSONResponse(status_code=400, content={"error": "Remux is only available for local video files."})
 
         if remux_lock.locked():
             return JSONResponse(status_code=409, content={"error": "Remux is already in progress."})

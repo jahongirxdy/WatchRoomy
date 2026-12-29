@@ -1,8 +1,8 @@
 ; Inno Setup script for WatchRoomy Windows installer.
-; Built from the repository via: iscc /DAppVersion=1.0.1 packaging\windows\watchroomy.iss
+; Built from the repository via: iscc /DAppVersion=1.1.0 packaging\windows\watchroomy.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "1.1.0"
 #endif
 
 #define AppName "WatchRoomy"

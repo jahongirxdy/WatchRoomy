@@ -111,6 +111,10 @@ class MediaInfo:
     is_remuxed: bool = False
 
     @property
+    def source_type(self) -> str:
+        return "local"
+
+    @property
     def is_compatible(self) -> bool:
         return len(self.warnings) == 0
 
@@ -123,6 +127,7 @@ class MediaInfo:
 
     def to_public_dict(self) -> dict[str, object]:
         return {
+            "source_type": "local",
             "filename": self.filename,
             "file_size": self.file_size,
             "container": self.container,

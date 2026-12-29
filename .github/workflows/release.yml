@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Build version (e.g. 1.0.0)"
+        description: "Build version (e.g. 1.0.1)"
         required: false
-        default: "1.0.0"
+        default: "1.0.1"
 
 permissions:
   contents: write
@@ -58,7 +58,7 @@ jobs:
             RAW="${{ github.event.inputs.version }}"
           fi
           VERSION="${RAW#v}"
-          VERSION="${VERSION:-1.0.0}"
+          VERSION="${VERSION:-1.0.1}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build & package WatchRoomy

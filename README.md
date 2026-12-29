@@ -1,108 +1,112 @@
+<div align="center">
+
+<img src="assets/watchroomy.png" alt="WatchRoomy icon" width="112" height="112" />
+
 # WatchRoomy
 
-A self-hosted, single-room movie watch-together web application for **Windows, macOS, and Linux**. Watch local 1080p and 4K files in a browser with synchronized playback, client-side WebVTT subtitles, and room chat—**without re-encoding video pixels or burning subtitles into frames**. Only the host runs WatchRoomy; guests join straight from their browser.
+**Watch local movies and videos together in your browser—with synchronized playback, client-side WebVTT subtitles, and room chat, without re-encoding video pixels.**
 
-> Looking for a simple, non-technical step-by-step guide? See [README.txt](README.txt).
+[![GitHub Release](https://img.shields.io/github/v/release/jahongirxdy/WatchRoomy?style=flat-square&color=10b981)](https://github.com/jahongirxdy/WatchRoomy/releases/latest)
+[![Build & Release](https://img.shields.io/github/actions/workflow/status/jahongirxdy/WatchRoomy/release.yml?style=flat-square&label=build)](https://github.com/jahongirxdy/WatchRoomy/actions/workflows/release.yml)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-52525b?style=flat-square)](#download--install)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square)](LICENSE)
 
-## Features
+[Download Latest Release](https://github.com/jahongirxdy/WatchRoomy/releases/latest) · [Features](#features) · [Quick Start](#quick-start) · [Remote Sharing](#remote-sharing) · [Keyboard Shortcuts](#keyboard-shortcuts) · [Simple Guide (README.txt)](README.txt)
 
-- **Zero video re-encoding:** Serves your local file directly via async HTTP `Range` requests (`206 Partial Content`), or performs an optional lossless video stream-copy remux (`-c:v copy`, audio copy or stereo AAC fallback, `-movflags +faststart`) into `.watchroomy_cache/` without touching the original file.
-- **Client-side subtitles:** Loads `.srt` and `.vtt` files via `--sub`, `--extract-subs` (extracts text tracks from MKV/MP4 while skipping bitmap PGS/VobSub), or drag-and-drop upload (up to 5 MB). Auto-detects UTF-8, CP1251, Windows-1252, and Latin-1, sanitizes cue styling, and supports live +/-0.5s timing offsets.
-- **Authoritative WebSocket sync:** Clock offset calibration via 3-ping RTT sampling, soft playback-rate drift nudging (`0.96x` / `1.04x`), hard seeks when drift exceeds 2s, buffering indicators, host control lock, and reconnect recovery.
-- **Token-gated security:** Separate `room_token` (required via `?token=` or `HttpOnly` `SameSite=Lax` cookie across all HTTP and WebSocket routes) and `host_token` (printed only in the host terminal URL; stripped from invite links).
+</div>
 
 ---
 
-## Installation & Auto-Setup (Windows, macOS, Linux)
+Only the host runs **WatchRoomy**—guests join directly in their browser using your invite link with zero installs required.
 
-### Option A: Packaged Releases (Recommended for End Users)
+## Features
 
-Download the latest release from **GitHub Releases**:
-- **Windows:** Run `WatchRoomy-<version>-windows-x64-setup.exe` (installs to your Programs folder with Start Menu & Desktop shortcuts + uninstaller), or extract `WatchRoomy-<version>-windows-x64-portable.zip`.
-- **macOS:** Open `WatchRoomy-<version>-macos-arm64.dmg` and drag `WatchRoomy.app` into **Applications**.
-- **Linux:** Extract `WatchRoomy-<version>-linux-x86_64.tar.gz` and run `./install.sh` (installs to `~/.local/share/WatchRoomy` with an app menu shortcut and `~/.local/bin/watchroomy`), or run `./WatchRoomy` directly.
+| Capability | How It Works |
+| --- | --- |
+| **Zero Video Re-encoding** | Serves local files directly via async HTTP `Range` requests (`206 Partial Content`), or performs an optional lossless video stream-copy remux (`-c:v copy`, stereo AAC audio fallback, `-movflags +faststart`) without altering your source file. |
+| **Client-Side Subtitles** | Loads `.srt` and `.vtt` via `--sub`, `--extract-subs` (extracts text tracks from MKV/MP4), or drag-and-drop upload (up to 5 MB). Auto-detects UTF-8, CP1251, Windows-1252, and Latin-1, sanitizes cue styling, and supports live `±0.5s` timing offsets. |
+| **Authoritative Sync** | 3-ping RTT clock calibration, smooth playback-rate drift nudging (`0.96x` / `1.04x`), automatic hard seeks when drift exceeds 2s, buffering indicators, host control lock, and reconnect recovery. |
+| **Token-Gated Security** | Separate `room_token` (`?token=` or `HttpOnly` `SameSite=Lax` cookie across HTTP and WebSocket routes) and `host_token` (kept out of guest invite links). |
+| **In-App Update Alerts** | Host-only startup & manual update check against GitHub Releases—notifies you in the top bar when a new version is available with a direct link to download. |
 
-> Note: Packaged builds bundle Python and all Python dependencies, and automatically attempt to install `ffmpeg` (via `winget`, `brew`, `pacman`, `apt`, `dnf`, or `zypper`) on first run if needed.
+---
 
-### Option B: Run from Source
+## Download & Install
 
-WatchRoomy includes self-bootstrapping launchers for every platform (`start.bat`, `start.command`, `start.sh`) powered by `launch.py`. On first run, the launcher automatically sets up `.venv`, installs Python dependencies from `requirements.txt`, and attempts to install `ffmpeg` (and `cloudflared` when `--tunnel` is used) via your OS package manager (`winget`, `brew`, `pacman`, `apt`, `dnf`, or `zypper`).
+### Option A: Packaged Releases (Recommended)
+
+Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest)**—Python and all dependencies are bundled:
+
+| OS | Package | Notes |
+| --- | --- | --- |
+| **Windows (x64)** | `WatchRoomy-<version>-windows-x64-setup.exe` | Standard installer with Start Menu & Desktop shortcuts + uninstaller *(or use `*-portable.zip` for no-install)*. |
+| **macOS (Apple Silicon)** | `WatchRoomy-<version>-macos-arm64.dmg` | Open the `.dmg` and drag `WatchRoomy.app` into **Applications**. |
+| **Linux (x86_64)** | `WatchRoomy-<version>-linux-x86_64.tar.gz` | Extract and run `./install.sh` (installs to `~/.local/share/WatchRoomy` + app menu entry + `~/.local/bin/watchroomy`), or run `./WatchRoomy` directly. |
+
+> **Note:** On first run, WatchRoomy checks for `ffmpeg` (and `cloudflared` when `--tunnel` is used) and automatically attempts to install them via your OS package manager (`winget`, `brew`, `pacman`, `apt`, `dnf`, or `zypper`) if missing.
+
+<details>
+<summary><strong>Option B: Run from Source (Windows, macOS, Linux)</strong></summary>
+
+WatchRoomy includes self-bootstrapping launchers (`start.bat`, `start.command`, `start.sh`) powered by `launch.py`. On first run, the launcher creates `.venv`, installs `requirements.txt`, and checks for `ffmpeg`.
 
 - **Windows:** Double-click `start.bat` (or run `start.bat` in Command Prompt / PowerShell)
 - **macOS:** Double-click `start.command` (or run `./start.sh` in Terminal)
 - **Linux:** Run `bash start.sh` (or `chmod +x start.sh && ./start.sh`)
 
-On your first interactive launch, WatchRoomy asks (`Y/N`) whether to create a **Desktop & App Menu / Start Menu shortcut** with the WatchRoomy icon so you can launch it from your desktop or search for **WatchRoomy** anytime afterward. You can also run with `--install-shortcut` later (or `--no-shortcut-prompt` to skip the prompt).
+On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a Desktop & App/Start Menu shortcut with the WatchRoomy icon (`--install-shortcut` / `--no-shortcut-prompt`).
 
-Manual package install (if auto-install is unavailable on your system):
+**Manual package prerequisites (if auto-install is unavailable):**
+- **Windows (WinGet):** `winget install Python.Python.3.12 Gyan.FFmpeg Cloudflare.cloudflared`
+- **macOS (Homebrew):** `brew install python ffmpeg cloudflared`
 - **Arch / EndeavourOS:** `sudo pacman -S --needed python ffmpeg cloudflared`
 - **Ubuntu / Debian:** `sudo apt install -y python3 python3-venv python3-tk ffmpeg`
-- **macOS (Homebrew):** `brew install python ffmpeg cloudflared`
-- **Windows (WinGet):** `winget install Python.Python.3.12 Gyan.FFmpeg Cloudflare.cloudflared`
+
+</details>
 
 ---
 
-## Usage & Launch Commands
+## Quick Start
 
-### Quick Start (Recommended)
+1. Launch **WatchRoomy** (from your Start Menu / Applications / desktop shortcut, or `./start.sh`).
+2. WatchRoomy starts the local server and opens your **Host URL** in your default browser.
+3. Click **Add Movie** (opens your OS native file picker, or **Browse Folder** to pick in-browser) and select a local video file.
+   - If the container or audio needs browser compatibility (e.g., MKV or AC-3/DTS 5.1 audio), WatchRoomy extracts embedded text subtitles and runs a lossless video stream-copy remux automatically.
+4. Click **Invite** in the top bar (or copy the **Guest URL** from the terminal) and send it to your friends.
 
-- **Windows:** double-click `start.bat`
-- **macOS:** double-click `start.command`
-- **Linux:** `./start.sh`
+### CLI Examples
 
-The launcher boots the server immediately and automatically opens a new tab in your **default web browser** (`xdg-open` / `open` / `webbrowser`) to your **Host URL**. Click **Add Movie** in the browser (opens your native file picker, or click **Browse Folder** to pick in-browser) and select any local movie file. WatchRoomy inspects the file, extracts embedded text subtitles, and automatically runs a lossless video stream-copy remux if the container or audio needs browser compatibility. External `.srt`/`.vtt` files are never auto-loaded from disk—add them manually via `--sub`, the **CC** menu, or drag-and-drop.
-
-Pass `--no-open` to skip opening a browser tab, or `--movie /path/to/file` to pre-load a file from the terminal:
-
-```bash
-./start.sh --movie ~/Videos/movie.mp4
-```
-
-Share the printed **Guest URL** or click **Invite** in the top bar.
-
-### With External Subtitles (`.srt` / `.vtt`, repeatable)
+*(Use `WatchRoomy` for packaged installs, or `./start.sh` / `start.bat` from source.)*
 
 ```bash
+# Pre-load a movie without auto-opening a browser tab
+./start.sh --movie ~/Videos/movie.mp4 --no-open
+
+# Attach external subtitles (.srt / .vtt, repeatable; never auto-loaded from disk)
 ./start.sh --movie ~/Videos/movie.mp4 --sub ~/Videos/movie.en.srt --sub ~/Videos/movie.es.srt
-```
 
-### MKV with Stream-Copy Remux, Multi-Audio Track Selection & Embedded Subtitles
-
-If your file is an MKV or uses AC-3/DTS/5.1 audio, use `--remux` (copies video untouched, converts incompatible/surround audio to stereo AAC 192k, and writes `.watchroomy_cache/<hash>.mp4` with `+faststart`) and `--extract-subs`:
-
-```bash
-./start.sh --movie ~/Videos/movie.mkv --remux --extract-subs
-```
-
-For multi-audio files where track `0` is commentary or the wrong language, pass `--audio-track <index>` (0-based) or switch tracks from the Host's top-bar media popover:
-
-```bash
+# MKV with lossless stream-copy remux, specific audio track (0-based), and embedded text subtitles
 ./start.sh --movie ~/Videos/movie.mkv --remux --audio-track 1 --extract-subs
-```
 
-### In-App System Status Check & Recovery
-
-Click **Status** in the top bar (or open the top-bar media pill) to inspect live WebSocket RTT, buffer ahead, movie bitrate, browser codec decode support (`canPlayType`), and one-click **Reload Video Stream** / **Stream-Copy Remux to MP4**. If a browser blocks unmuted autoplay on join, an inline prompt offers one-click **Start Synced Playback** or **Start Muted**.
-
-### Host-Locked Controls on Startup
-
-Prevent guests from pausing/seeking unless you unlock controls in the UI:
-
-```bash
+# Start with playback controls locked to the host
 ./start.sh --movie ~/Videos/movie.mp4 --host-locked
 ```
 
-### Share Remotely via Cloudflare Quick Tunnel
+---
+
+## Remote Sharing
+
+### Option 1: Cloudflare Quick Tunnel (Built-in)
 
 ```bash
 ./start.sh --movie ~/Videos/movie.mp4 --tunnel
 ```
 
-`start.sh` launches `cloudflared tunnel --url http://127.0.0.1:8000`, prints the shareable `https://*.trycloudflare.com/?token=...` guest URL, and terminates both processes cleanly on `Ctrl+C`.
+Launches `cloudflared tunnel --url http://127.0.0.1:8000`, prints a shareable `https://*.trycloudflare.com/?token=...` **Guest URL**, and stops both processes cleanly on `Ctrl+C`.
 
-### Alternative: Tailscale Funnel
+### Option 2: Tailscale Funnel
 
-If you use Tailscale, you can keep WatchRoomy bound to `127.0.0.1:8000` and expose it over HTTPS with Tailscale Funnel:
+Keep WatchRoomy bound locally and expose it over HTTPS via Tailscale:
 
 ```bash
 ./start.sh --movie ~/Videos/movie.mp4 --port 8000
@@ -114,39 +118,51 @@ Append `/?token=<room_token>` (or `&host=<host_token>` for yourself) to your `ht
 
 ---
 
-## Honest Limitations
+## In-App Diagnostics & Updates
 
-- **4K HEVC / H.265 / AV1 decode support:** Because WatchRoomy never re-encodes video frames, playback of HEVC or AV1 depends entirely on your guest's browser and OS hardware/codec support (e.g., Chrome/Edge/Safari on modern GPUs vs. Firefox on Linux without HEVC support). H.264 in MP4 with stereo AAC remains the most universally compatible format.
-- **Upload bandwidth:** Your home internet upload speed must exceed the movie's total bitrate (e.g., a 20 Mbps 1080p remux or 50+ Mbps 4K file requires faster sustained upload per remote viewer).
-- **Cloudflare Quick Tunnels:** `trycloudflare.com` quick tunnels are intended for dev/testing and may throttle, reset, or time out during sustained high-bitrate bulk video streaming. For reliable remote viewing of high-bitrate files, prefer a direct LAN, WireGuard/Tailscale mesh, or a dedicated reverse proxy.
-- **Bitmap subtitles (PGS / VobSub):** Embedded image-based Blu-ray/DVD subtitles cannot be rendered as client-side WebVTT without OCR or burning into video frames, so `--extract-subs` skips them with a warning. Load an external `.srt`/`.vtt` instead.
+- **Status Check:** Click **Status** in the top bar (or open the media pill) to view live WebSocket RTT, buffer ahead, stream bitrate, browser codec decode support (`canPlayType`), and one-click **Reload Video Stream** / **Stream-Copy Remux to MP4**.
+- **Autoplay Prompt:** If a browser blocks unmuted autoplay on join, an inline prompt offers one-click **Start Synced Playback** or **Start Muted**.
+- **Update Alerts:** WatchRoomy checks [GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest) in the background for the host and displays an **Update** badge in the top bar (plus a **Check for Updates** button in **Status**) when a newer version is published.
 
 ---
 
 ## Keyboard Shortcuts
 
-- `Space` — Play / Pause
-- `←` / `→` — Seek -5s / +5s
-- `M` — Mute / Unmute
-- `F` — Fullscreen (keeps subtitles and chat sidebar accessible)
-- `C` — Toggle chat sidebar
+| Key | Action |
+| --- | --- |
+| `Space` | Play / Pause |
+| `←` / `→` | Seek `-5s` / `+5s` |
+| `M` | Mute / Unmute |
+| `F` | Toggle Fullscreen *(keeps subtitles and chat sidebar accessible)* |
+| `C` | Toggle Chat Sidebar |
+
+---
+
+## Honest Limitations
+
+- **HEVC / H.265 / AV1 Decode Support:** Because WatchRoomy never re-encodes video frames, HEVC/AV1 playback depends on each viewer's browser and OS hardware decode support (H.264 in MP4 with stereo AAC remains the most universally compatible format).
+- **Home Upload Bandwidth:** Your upload speed must exceed the movie's bitrate per remote viewer (high-bitrate files and remuxes require faster sustained upload speed).
+- **Cloudflare Quick Tunnels:** `trycloudflare.com` tunnels are meant for quick sharing/testing and may throttle or reset during sustained high-bitrate streaming—prefer LAN, WireGuard/Tailscale, or a dedicated reverse proxy for large high-bitrate files.
+- **Bitmap Subtitles (PGS / VobSub):** Image-based Blu-ray/DVD subtitle tracks cannot be converted to WebVTT without OCR or burning frames, so `--extract-subs` skips them with a warning; load an external `.srt` or `.vtt` file instead.
 
 ---
 
 ## Building & Publishing Releases
 
-To build a release package locally for your current OS:
+Build a release package locally for your current OS:
 
 ```bash
 pip install pyinstaller
-python packaging/build.py --version 1.0.0
+python packaging/build.py --version 1.0.1
 ```
 
-Outputs are written to `dist/release/`.
-
-To publish cross-platform packages (Windows installer + portable zip, macOS `.dmg`, and Linux `.tar.gz`) automatically via GitHub Actions:
+Artifacts are written to `dist/release/`. Pushing a `v*` tag triggers [the GitHub Actions release workflow](.github/workflows/release.yml) to build Windows, macOS, and Linux packages and publish them to **GitHub Releases**:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.2
+git push origin v1.0.2
 ```
+
+<div align="center">
+  <sub>Licensed under the <a href="LICENSE">MIT License</a>.</sub>
+</div>

@@ -15,8 +15,14 @@ friend in their web browser, in real time.
 1. HOW TO START WATCHROOMY (FIRST TIME & EVERY TIME)
 ------------------------------------------------------------------------
 
-Download or clone this folder, open it, and start the launcher for your
-computer:
+If you installed a packaged release from GitHub Releases:
+  * Windows Installer: Open "WatchRoomy" from the Start Menu or Desktop.
+  * Windows Portable:  Extract the zip and double-click WatchRoomy.exe.
+  * macOS (.dmg):      Drag WatchRoomy.app to Applications and open it.
+  * Linux (.tar.gz):   Extract, run ./install.sh (or run ./WatchRoomy).
+
+If you downloaded or cloned the source folder instead, open it and start
+the launcher for your computer:
 
   * Windows:  Double-click  start.bat
   * macOS:    Double-click  start.command
@@ -25,15 +31,14 @@ computer:
   * Linux:    Run  bash start.sh  in the folder (first time)
 
 What happens automatically on your first run:
-  - The launcher checks for Python, FFmpeg, and WatchRoomy's libraries,
-    and automatically installs what's missing (using winget on Windows,
+  - Packaged builds bundle Python and all Python libraries; source runs
+    create a local .venv automatically.
+  - WatchRoomy checks for FFmpeg (and cloudflared if you use --tunnel)
+    and attempts to install what's missing (using winget on Windows,
     Homebrew on macOS, or your package manager on Linux).
-  - It asks (Y/N) if you want a WatchRoomy shortcut with its TV icon on
-    your Desktop and App Menu / Start Menu / Applications so you can
-    search "WatchRoomy" or click the icon next time instead of opening
-    this folder.
-  - Once ready, it automatically opens a new tab in your default web
-    browser.
+  - Source runs ask (Y/N) if you want a WatchRoomy shortcut with its icon
+    on your Desktop and App Menu / Start Menu / Applications.
+  - Once ready, WatchRoomy opens a new tab in your default web browser.
 
 
 ------------------------------------------------------------------------

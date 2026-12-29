@@ -1,0 +1,111 @@
+========================================================================
+WatchRoomy — Simple User Guide (Windows, macOS & Linux)
+========================================================================
+
+WatchRoomy lets you watch a movie stored on your computer together with a
+friend in their web browser, in real time.
+
+- Only the HOST (the person who has the movie file) runs WatchRoomy.
+- Your FRIENDS (guests) do NOT install anything—they just click your
+  invite link in their browser!
+- You do NOT upload your movie to any website.
+
+
+------------------------------------------------------------------------
+1. HOW TO START WATCHROOMY (FIRST TIME & EVERY TIME)
+------------------------------------------------------------------------
+
+Download or clone this folder, open it, and start the launcher for your
+computer:
+
+  * Windows:  Double-click  start.bat
+  * macOS:    Double-click  start.command
+              (If macOS says it's from an unidentified developer,
+               right-click start.command -> Open -> Open.)
+  * Linux:    Run  bash start.sh  in the folder (first time)
+
+What happens automatically on your first run:
+  - The launcher checks for Python, FFmpeg, and WatchRoomy's libraries,
+    and automatically installs what's missing (using winget on Windows,
+    Homebrew on macOS, or your package manager on Linux).
+  - It asks (Y/N) if you want a WatchRoomy shortcut with its TV icon on
+    your Desktop and App Menu / Start Menu / Applications so you can
+    search "WatchRoomy" or click the icon next time instead of opening
+    this folder.
+  - Once ready, it automatically opens a new tab in your default web
+    browser.
+
+
+------------------------------------------------------------------------
+2. SHARING WITH A FRIEND
+------------------------------------------------------------------------
+
+Step 1 — Pick your name:
+  - Type your display name in the browser tab and click "Enter Room".
+
+Step 2 — Choose your movie:
+  - Click "Add Movie" in the middle of the screen.
+  - Pick your movie file from your computer (or click "Browse Folder").
+  - If the movie is an .mkv or uses surround sound, WatchRoomy quickly
+    prepares a browser-friendly copy automatically without changing video
+    quality.
+
+Step 3 — Invite your friend:
+  - Same Wi-Fi / Tailscale: click "Invite" at the top of the page and
+    send that link to your friend.
+  - Over the Internet (different house/city):
+      Start with the --tunnel option:
+        * Windows: open Command Prompt/PowerShell in folder -> start.bat --tunnel
+        * macOS/Linux: ./start.sh --tunnel
+      Wait a few seconds for the "Guest URL" (https://...trycloudflare.com/?token=...)
+      to appear in the window, then send that link to your friend.
+
+Step 4 — Add subtitles (optional):
+  - External subtitle files in your folder are NOT added automatically.
+  - To load subtitles (.srt or .vtt), either:
+      * Drag and drop the subtitle file directly onto the video, OR
+      * Click "CC" at the bottom-right of the video -> "Upload .srt / .vtt".
+  - If subtitles are early or late, use -0.5s / +0.5s inside the CC menu.
+
+
+------------------------------------------------------------------------
+3. USEFUL BUTTONS & SHORTCUTS
+------------------------------------------------------------------------
+
+  Space       Play / Pause
+  Left/Right  Jump back or forward 5 seconds
+  M           Mute / Unmute
+  F           Fullscreen (chat and subtitles still work in fullscreen!)
+  C           Show / Hide Chat
+
+  Resync      If you ever feel slightly out of sync, click "Resync".
+  Lock        As the host, click "Lock Controls" so only you can pause.
+  Status      Shows connection health and quick troubleshooting tips.
+
+
+------------------------------------------------------------------------
+4. SIMPLE TROUBLESHOOTING
+------------------------------------------------------------------------
+
+* "Video plays, but there is no sound (or voices are missing)"
+  -> Click the movie name at the top left -> "Stream-Copy Remux to MP4".
+  -> If the movie has multiple audio languages, pick the right track from
+     the "Audio Track for Remux" dropdown and click Remux again.
+
+* "The video won't start / says codec unsupported"
+  -> Some movies use H.265/HEVC, which Firefox on Linux may not play.
+     Try opening the link in Chrome, Edge, Safari, or Chromium.
+
+* "My friend sees 'Playback ready' or stays paused when joining"
+  -> Browsers block automatic sound until you click the page. Click the
+     "Start Synced Playback" button on screen (or click "Resync").
+
+* "The movie keeps buffering for my friend"
+  -> Pause for 10-20 seconds so their video buffer catches up.
+  -> Make sure your internet upload speed is faster than the movie bitrate
+     (shown next to the movie name at the top).
+  -> If --tunnel feels slow, Tailscale (or same Wi-Fi) is much faster.
+
+* To stop WatchRoomy when you're done:
+  -> Close the launcher window or press Ctrl + C.
+========================================================================

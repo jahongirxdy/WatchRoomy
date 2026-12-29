@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WatchRoomy</title>
+    <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div id="app-shell">
+      <!-- Join Gate Overlay -->
+      <div id="join-gate" role="dialog" aria-modal="true" aria-labelledby="join-title">
+        <form id="join-form" class="join-card" novalidate>
+          <div class="join-header">
+            <span class="brand-tag">
+              <img class="brand-icon" src="/static/icon.svg" alt="" width="20" height="20" />
+              <span>WATCHROOMY</span>
+            </span>
+            <span class="join-badge">PRIVATE SCREENING</span>
+          </div>
+          <h1 id="join-title" class="join-movie-title">Welcome to WatchRoomy</h1>
+          <p id="join-meta" class="join-meta">Enter a display name to join the screening room.</p>
+
+          <label class="field-label" for="join-name-input">DISPLAY NAME</label>
+          <input
+            id="join-name-input"
+            type="text"
+            maxlength="24"
+            autocomplete="nickname"
+            placeholder="Your name (1–24 chars)"
+            required
+          />
+          <div id="join-error" class="form-error" role="alert" hidden></div>
+
+          <button id="join-submit-btn" type="submit" class="btn btn-primary">Enter Room</button>
+        </form>
+      </div>
+
+      <!-- Host Folder Browser Modal -->
+      <div id="file-browser-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="browser-title" hidden>
+        <div class="browser-card">
+          <div class="browser-header">
+            <div>
+              <div id="browser-title" class="popover-title">SELECT LOCAL MOVIE</div>
+              <div id="browser-current-dir" class="browser-path mono"></div>
+            </div>
+            <div class="browser-header-actions">
+              <button id="browser-native-btn" type="button" class="btn btn-ghost btn-sm">
+                <span class="icon-slot" data-icon="folder" data-size="14"></span>
+                <span>Native Dialog</span>
+              </button>
+              <button id="browser-close-btn" type="button" class="icon-btn" aria-label="Close file browser">
+                <span class="icon-slot" data-icon="close" data-size="16"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="browser-toolbar">
+            <button id="browser-up-btn" type="button" class="btn btn-ghost btn-xs">Up</button>
+            <button id="browser-videos-btn" type="button" class="btn btn-ghost btn-xs">Videos</button>
+            <button id="browser-home-btn" type="button" class="btn btn-ghost btn-xs">Home</button>
+          </div>
+
+          <div id="browser-list" class="browser-list"></div>
+          <div id="browser-error" class="form-error" hidden></div>
+        </div>
+      </div>
+
+      <!-- Top Minimal Bar -->
+      <header id="top-bar">
+        <div class="top-left">
+          <span class="brand-mark">
+            <img class="brand-icon" src="/static/icon.svg" alt="" width="18" height="18" />
+            <span>WATCHROOMY</span>
+          </span>
+          <div class="media-pill-wrap">
+            <button id="media-pill" type="button" class="pill pill-btn" title="Media details">
+              <span id="media-filename" class="media-name">No movie selected</span>
+              <span id="media-specs" class="mono media-specs"></span>
+            </button>
+            <div id="media-popover" class="popover" hidden>
+              <div class="popover-title">MEDIA STREAM DETAILS</div>
+              <div id="media-details-body" class="media-details-body mono"></div>
+              <div id="browser-codec-check" class="browser-codec-check mono"></div>
+              <div id="media-warnings" class="media-warnings" hidden></div>
+              <div id="remux-audio-row" class="remux-audio-row" hidden>
+                <label for="remux-audio-select" class="field-label">AUDIO TRACK FOR REMUX</label>
+                <select id="remux-audio-select" class="mono"></select>
+              </div>
+              <button id="remux-btn" type="button" class="btn btn-primary btn-sm" hidden>
+                Stream-Copy Remux to MP4
+              </button>
+            </div>
+          </div>
+
+          <button id="change-movie-btn" type="button" class="btn btn-ghost btn-sm" hidden title="Pick a different local movie">
+            <span class="icon-slot" data-icon="film" data-size="14"></span>
+            <span>Change Movie</span>
+          </button>
+        </div>
+
+        <div class="top-right">
+          <div class="pill mono status-pill" title="Connection status and WebSocket RTT">
+            <span id="conn-dot" class="status-dot offline"></span>
+            <span id="rtt-readout">-- ms</span>
+            <span id="drift-readout" class="drift-readout"></span>
+          </div>
+
+          <div class="users-pill-wrap">
+            <button id="users-pill" type="button" class="pill pill-btn" aria-expanded="false">
+              <span class="icon-slot" data-icon="users"></span>
+              <span id="users-count" class="mono">0</span>
+              <span class="icon-slot" data-icon="chevronDown"></span>
+            </button>
+            <div id="users-dropdown" class="popover users-dropdown" hidden>
+              <div class="popover-title">VIEWERS</div>
+              <ul id="users-list" class="users-list"></ul>
+            </div>
+          </div>
+
+          <button id="host-lock-btn" type="button" class="btn btn-ghost btn-sm" hidden>
+            <span class="icon-slot" data-icon="unlock"></span>
+            <span id="host-lock-label">Lock Controls</span>
+          </button>
+
+          <span id="lock-status-badge" class="pill pill-warn mono" hidden>
+            <span class="icon-slot" data-icon="lock"></span>
+            <span>LOCKED</span>
+          </span>
+
+          <button id="resync-btn" type="button" class="btn btn-ghost btn-sm" title="Resync playback to room clock">
+            <span class="icon-slot" data-icon="sync"></span>
+            <span>Resync</span>
+          </button>
+
+          <div class="status-guide-wrap">
+            <button id="status-guide-btn" type="button" class="btn btn-ghost btn-sm" title="System Status Check &amp; Troubleshooting" aria-expanded="false">
+              <span class="icon-slot" data-icon="help"></span>
+              <span>Status</span>
+            </button>
+            <div id="status-guide-popover" class="popover status-guide-popover" hidden>
+              <div class="popover-title">SYSTEM STATUS CHECK</div>
+              <div id="status-checks-body" class="status-checks-body mono"></div>
+              <div class="sub-divider"></div>
+              <div class="popover-title">QUICK FIXES</div>
+              <div class="guide-tips">
+                <div><strong>No audio / silent dialogue:</strong> WatchRoomy auto-remuxes MKV/AC-3/5.1 on pick, or click Media &rarr; Remux and switch audio track.</div>
+                <div><strong>Stuck loading / buffering:</strong> If autoplay is blocked, click the prompt or <em>Resync</em>. If buffering stalls, pause 10–20s to build buffer, use Tailscale/LAN if tunnel throttles, or try Chromium for HEVC/x265.</div>
+                <div><strong>Extensions / stale socket:</strong> Try a hard refresh (<code>Ctrl+Shift+R</code>) or Private window.</div>
+              </div>
+              <div class="guide-actions">
+                <button id="reload-stream-btn" type="button" class="btn btn-ghost btn-sm full-width">
+                  <span class="icon-slot" data-icon="sync" data-size="14"></span>
+                  <span>Reload Video Stream</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button id="copy-invite-btn" type="button" class="btn btn-ghost btn-sm" title="Copy guest invite link">
+            <span class="icon-slot" data-icon="copy"></span>
+            <span id="copy-invite-label">Invite</span>
+          </button>
+
+          <button id="chat-toggle-btn" type="button" class="btn btn-ghost btn-sm" title="Toggle chat (C)">
+            <span class="icon-slot" data-icon="chat"></span>
+            <span>Chat</span>
+            <span id="chat-unread" class="badge-count mono" hidden>0</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main id="workspace">
+        <section id="player-shell" tabindex="-1">
+          <video id="video-el" playsinline preload="metadata"></video>
+
+          <!-- Empty State (no movie loaded yet) -->
+          <div id="empty-stage" class="empty-stage" hidden>
+            <div class="empty-card">
+              <div class="empty-icon-wrap">
+                <span class="icon-slot" data-icon="film" data-size="28"></span>
+              </div>
+              <h2 id="empty-title" class="empty-title">No movie loaded</h2>
+              <p id="empty-subtitle" class="empty-subtitle">
+                Choose a local video file to start streaming directly from disk—zero video re-encoding.
+              </p>
+              <div id="empty-host-actions" class="empty-actions" hidden>
+                <button id="add-movie-btn" type="button" class="btn btn-primary btn-lg">
+                  <span class="icon-slot" data-icon="plus" data-size="16"></span>
+                  <span>Add Movie</span>
+                </button>
+                <button id="browse-files-btn" type="button" class="btn btn-ghost btn-lg">
+                  <span class="icon-slot" data-icon="folder" data-size="16"></span>
+                  <span>Browse Folder</span>
+                </button>
+              </div>
+              <div id="empty-guest-note" class="empty-guest-note mono" hidden>
+                Waiting for the host to choose a movie…
+              </div>
+            </div>
+          </div>
+
+          <!-- Stream-Copy Remux Progress Overlay -->
+          <div id="remux-progress-overlay" class="action-overlay-banner" hidden>
+            <div class="action-overlay-title">Preparing stream</div>
+            <div id="remux-progress-label" class="action-overlay-sub mono">Stream-copying video &amp; preparing audio…</div>
+            <div class="progress-track">
+              <div id="remux-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="sub-overlay" aria-live="polite" hidden></div>
+
+          <div id="buffering-overlay" class="buffering-overlay" hidden>
+            <span class="spinner"></span>
+            <span id="buffering-text">Buffering…</span>
+          </div>
+
+          <div id="toast-banner" class="toast-banner mono" hidden></div>
+
+          <div id="autoplay-banner" class="action-overlay-banner" hidden>
+            <div class="action-overlay-title">Playback ready</div>
+            <div class="action-overlay-sub">Your browser paused unmuted autoplay. Click to sync with the room.</div>
+            <div class="action-overlay-btns">
+              <button id="autoplay-start-btn" type="button" class="btn btn-primary btn-sm">Start Synced Playback</button>
+              <button id="autoplay-muted-btn" type="button" class="btn btn-ghost btn-sm">Start Muted</button>
+            </div>
+          </div>
+
+          <div id="playback-error-banner" class="action-overlay-banner is-error" hidden>
+            <div id="playback-error-title" class="action-overlay-title">Playback Error</div>
+            <div id="playback-error-detail" class="action-overlay-sub"></div>
+            <div class="action-overlay-btns">
+              <button id="error-reload-btn" type="button" class="btn btn-ghost btn-sm">Reload Stream</button>
+              <button id="error-remux-btn" type="button" class="btn btn-primary btn-sm" hidden>Stream-Copy Remux to MP4</button>
+            </div>
+          </div>
+
+          <div id="drop-overlay" class="drop-overlay" hidden>
+            <div class="drop-box">
+              <span class="icon-slot" data-icon="upload" data-size="26"></span>
+              <span>Drop .srt or .vtt subtitle file to load for everyone</span>
+            </div>
+          </div>
+
+          <!-- Custom Control Bar -->
+          <div id="controls-bar">
+            <div id="scrub-row">
+              <div id="scrub-bar" role="slider" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+                <div id="scrub-buffered"></div>
+                <div id="scrub-progress"></div>
+                <div id="scrub-thumb"></div>
+                <div id="scrub-tooltip" class="mono" hidden>00:00</div>
+              </div>
+            </div>
+
+            <div class="controls-row">
+              <div class="controls-left">
+                <button id="play-btn" type="button" class="ctrl-btn" title="Play / Pause (Space)" aria-label="Play or pause">
+                  <span class="icon-slot" data-icon="play" data-size="18"></span>
+                </button>
+                <button id="back10-btn" type="button" class="ctrl-btn" title="Back 10s" aria-label="Seek back 10 seconds">
+                  <span class="icon-slot" data-icon="replay10" data-size="18"></span>
+                </button>
+                <button id="fwd10-btn" type="button" class="ctrl-btn" title="Forward 10s" aria-label="Seek forward 10 seconds">
+                  <span class="icon-slot" data-icon="forward10" data-size="18"></span>
+                </button>
+
+                <div class="volume-group">
+                  <button id="mute-btn" type="button" class="ctrl-btn" title="Mute / Unmute (M)" aria-label="Mute or unmute">
+                    <span class="icon-slot" data-icon="volumeHigh" data-size="18"></span>
+                  </button>
+                  <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
+                </div>
+
+                <span id="timecode" class="timecode mono">00:00 / 00:00</span>
+              </div>
+
+              <div class="controls-right">
+                <div class="sub-menu-wrap">
+                  <button id="sub-menu-btn" type="button" class="ctrl-btn" title="Subtitles" aria-expanded="false">
+                    <span class="icon-slot" data-icon="captions" data-size="18"></span>
+                    <span class="ctrl-label">CC</span>
+                  </button>
+
+                  <div id="sub-menu" class="popover sub-menu" hidden>
+                    <div class="popover-title">SUBTITLES</div>
+                    <div id="sub-track-list" class="sub-track-list"></div>
+
+                    <div class="sub-divider"></div>
+
+                    <div class="sub-section">
+                      <div class="sub-row-head">
+                        <span>Timing Offset</span>
+                        <span id="sub-offset-val" class="mono">0.0s</span>
+                      </div>
+                      <div class="sub-offset-controls">
+                        <button id="sub-offset-minus" type="button" class="btn btn-ghost btn-xs mono">-0.5s</button>
+                        <input id="sub-offset-input" type="number" step="0.1" value="0" class="mono sub-offset-input" aria-label="Subtitle offset seconds" />
+                        <button id="sub-offset-plus" type="button" class="btn btn-ghost btn-xs mono">+0.5s</button>
+                        <button id="sub-offset-reset" type="button" class="btn btn-ghost btn-xs mono">0s</button>
+                      </div>
+                    </div>
+
+                    <div class="sub-section">
+                      <label class="sub-row-head" for="sub-size-slider">
+                        <span>Font Size</span>
+                        <span id="sub-size-val" class="mono">24px</span>
+                      </label>
+                      <input id="sub-size-slider" type="range" min="14" max="44" step="1" value="24" />
+                    </div>
+
+                    <div class="sub-section">
+                      <label class="sub-row-head" for="sub-bg-slider">
+                        <span>Box Opacity</span>
+                        <span id="sub-bg-val" class="mono">72%</span>
+                      </label>
+                      <input id="sub-bg-slider" type="range" min="0" max="0.95" step="0.05" value="0.72" />
+                    </div>
+
+                    <div class="sub-divider"></div>
+
+                    <input id="sub-file-input" type="file" accept=".srt,.vtt" hidden />
+                    <button id="sub-upload-btn" type="button" class="btn btn-ghost btn-sm full-width">
+                      <span class="icon-slot" data-icon="upload" data-size="14"></span>
+                      <span>Upload .srt / .vtt (or drag onto video)</span>
+                    </button>
+                  </div>
+                </div>
+
+                <button id="fullscreen-btn" type="button" class="ctrl-btn" title="Fullscreen (F)" aria-label="Toggle fullscreen">
+                  <span class="icon-slot" data-icon="fullscreen" data-size="18"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Collapsible Chat Sidebar -->
+        <aside id="chat-sidebar" aria-label="Room chat">
+          <div class="chat-header">
+            <div class="chat-identity">
+              <span class="chat-header-title">ROOM CHAT</span>
+              <div class="self-name-row">
+                <span class="muted-label">You:</span>
+                <span id="self-name-display" class="self-name"></span>
+                <button id="rename-open-btn" type="button" class="icon-btn" title="Rename display name" aria-label="Rename display name">
+                  <span class="icon-slot" data-icon="edit" data-size="13"></span>
+                </button>
+              </div>
+            </div>
+            <button id="chat-close-btn" type="button" class="icon-btn" title="Close chat" aria-label="Close chat">
+              <span class="icon-slot" data-icon="close" data-size="15"></span>
+            </button>
+          </div>
+
+          <form id="rename-form" class="rename-form" hidden>
+            <input
+              id="rename-input"
+              type="text"
+              maxlength="24"
+              placeholder="New display name"
+              aria-label="New display name"
+            />
+            <button type="submit" class="btn btn-primary btn-xs">Save</button>
+            <button id="rename-cancel-btn" type="button" class="btn btn-ghost btn-xs">Cancel</button>
+          </form>
+          <div id="rename-error" class="form-error rename-error" role="alert" hidden></div>
+
+          <div id="chat-messages" class="chat-messages"></div>
+          <button id="jump-latest-btn" type="button" class="btn btn-primary btn-xs jump-latest" hidden>
+            Jump to latest
+          </button>
+
+          <form id="chat-form" class="chat-form">
+            <input
+              id="chat-input"
+              type="text"
+              maxlength="500"
+              placeholder="Message…"
+              autocomplete="off"
+              aria-label="Chat message"
+            />
+            <button type="submit" class="btn btn-primary btn-sm" aria-label="Send message">
+              <span class="icon-slot" data-icon="send" data-size="14"></span>
+            </button>
+          </form>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

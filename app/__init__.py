@@ -1,0 +1,1 @@
+"""WatchRoomy application package."""

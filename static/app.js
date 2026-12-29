@@ -1,0 +1,1799 @@
+import { createIcon, setButtonIcon } from "/static/icons.js";
+import { parseVtt, SubtitleRenderer } from "/static/subs.js";
+
+const STORAGE_NAME_KEY = "watchroomy_display_name";
+const MAX_NAME_LEN = 24;
+const REMOTE_COOLDOWN_MS = 320;
+const CONTROL_IDLE_MS = 2600;
+
+// Hydrate inline SVG icon placeholders
+document.querySelectorAll(".icon-slot[data-icon]").forEach((slot) => {
+  const name = slot.getAttribute("data-icon");
+  const size = parseInt(slot.getAttribute("data-size") || "16", 10);
+  slot.replaceWith(createIcon(name, size));
+});
+
+// Capture query params cleanly; strip host token from address bar immediately after initial auth cookie is set
+const initialParams = new URLSearchParams(window.location.search);
+const initialRoomToken = initialParams.get("token") || "";
+const initialHostToken = initialParams.get("host") || "";
+
+if (initialHostToken) {
+  const cleanParams = new URLSearchParams(window.location.search);
+  cleanParams.delete("host");
+  const qs = cleanParams.toString();
+  const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+  window.history.replaceState({}, "", cleanUrl);
+}
+
+// DOM References
+const appShell = document.getElementById("app-shell");
+const joinGate = document.getElementById("join-gate");
+const joinForm = document.getElementById("join-form");
+const joinTitle = document.getElementById("join-title");
+const joinMeta = document.getElementById("join-meta");
+const joinNameInput = document.getElementById("join-name-input");
+const joinError = document.getElementById("join-error");
+const joinSubmitBtn = document.getElementById("join-submit-btn");
+
+const mediaPill = document.getElementById("media-pill");
+const mediaFilename = document.getElementById("media-filename");
+const mediaSpecs = document.getElementById("media-specs");
+const mediaPopover = document.getElementById("media-popover");
+const mediaDetailsBody = document.getElementById("media-details-body");
+const browserCodecCheck = document.getElementById("browser-codec-check");
+const mediaWarnings = document.getElementById("media-warnings");
+const remuxAudioRow = document.getElementById("remux-audio-row");
+const remuxAudioSelect = document.getElementById("remux-audio-select");
+const remuxBtn = document.getElementById("remux-btn");
+const changeMovieBtn = document.getElementById("change-movie-btn");
+
+const fileBrowserModal = document.getElementById("file-browser-modal");
+const browserCurrentDir = document.getElementById("browser-current-dir");
+const browserNativeBtn = document.getElementById("browser-native-btn");
+const browserCloseBtn = document.getElementById("browser-close-btn");
+const browserUpBtn = document.getElementById("browser-up-btn");
+const browserVideosBtn = document.getElementById("browser-videos-btn");
+const browserHomeBtn = document.getElementById("browser-home-btn");
+const browserList = document.getElementById("browser-list");
+const browserError = document.getElementById("browser-error");
+
+const connDot = document.getElementById("conn-dot");
+const rttReadout = document.getElementById("rtt-readout");
+const driftReadout = document.getElementById("drift-readout");
+
+const usersPill = document.getElementById("users-pill");
+const usersCount = document.getElementById("users-count");
+const usersDropdown = document.getElementById("users-dropdown");
+const usersList = document.getElementById("users-list");
+
+const hostLockBtn = document.getElementById("host-lock-btn");
+const hostLockLabel = document.getElementById("host-lock-label");
+const lockStatusBadge = document.getElementById("lock-status-badge");
+const resyncBtn = document.getElementById("resync-btn");
+const statusGuideBtn = document.getElementById("status-guide-btn");
+const statusGuidePopover = document.getElementById("status-guide-popover");
+const statusChecksBody = document.getElementById("status-checks-body");
+const reloadStreamBtn = document.getElementById("reload-stream-btn");
+const copyInviteBtn = document.getElementById("copy-invite-btn");
+const copyInviteLabel = document.getElementById("copy-invite-label");
+const chatToggleBtn = document.getElementById("chat-toggle-btn");
+const chatUnread = document.getElementById("chat-unread");
+
+const playerShell = document.getElementById("player-shell");
+const videoEl = document.getElementById("video-el");
+const emptyStage = document.getElementById("empty-stage");
+const emptyHostActions = document.getElementById("empty-host-actions");
+const emptyGuestNote = document.getElementById("empty-guest-note");
+const addMovieBtn = document.getElementById("add-movie-btn");
+const browseFilesBtn = document.getElementById("browse-files-btn");
+const remuxProgressOverlay = document.getElementById("remux-progress-overlay");
+const remuxProgressLabel = document.getElementById("remux-progress-label");
+const remuxProgressFill = document.getElementById("remux-progress-fill");
+const subOverlay = document.getElementById("sub-overlay");
+const bufferingOverlay = document.getElementById("buffering-overlay");
+const bufferingText = document.getElementById("buffering-text");
+const toastBanner = document.getElementById("toast-banner");
+const autoplayBanner = document.getElementById("autoplay-banner");
+const autoplayStartBtn = document.getElementById("autoplay-start-btn");
+const autoplayMutedBtn = document.getElementById("autoplay-muted-btn");
+const playbackErrorBanner = document.getElementById("playback-error-banner");
+const playbackErrorTitle = document.getElementById("playback-error-title");
+const playbackErrorDetail = document.getElementById("playback-error-detail");
+const errorReloadBtn = document.getElementById("error-reload-btn");
+const errorRemuxBtn = document.getElementById("error-remux-btn");
+const dropOverlay = document.getElementById("drop-overlay");
+
+const scrubBar = document.getElementById("scrub-bar");
+const scrubBuffered = document.getElementById("scrub-buffered");
+const scrubProgress = document.getElementById("scrub-progress");
+const scrubThumb = document.getElementById("scrub-thumb");
+const scrubTooltip = document.getElementById("scrub-tooltip");
+
+const playBtn = document.getElementById("play-btn");
+const back10Btn = document.getElementById("back10-btn");
+const fwd10Btn = document.getElementById("fwd10-btn");
+const muteBtn = document.getElementById("mute-btn");
+const volumeSlider = document.getElementById("volume-slider");
+const timecodeEl = document.getElementById("timecode");
+
+const subMenuBtn = document.getElementById("sub-menu-btn");
+const subMenu = document.getElementById("sub-menu");
+const subTrackList = document.getElementById("sub-track-list");
+const subOffsetMinus = document.getElementById("sub-offset-minus");
+const subOffsetInput = document.getElementById("sub-offset-input");
+const subOffsetPlus = document.getElementById("sub-offset-plus");
+const subOffsetReset = document.getElementById("sub-offset-reset");
+const subOffsetVal = document.getElementById("sub-offset-val");
+const subSizeSlider = document.getElementById("sub-size-slider");
+const subSizeVal = document.getElementById("sub-size-val");
+const subBgSlider = document.getElementById("sub-bg-slider");
+const subBgVal = document.getElementById("sub-bg-val");
+const subFileInput = document.getElementById("sub-file-input");
+const subUploadBtn = document.getElementById("sub-upload-btn");
+const fullscreenBtn = document.getElementById("fullscreen-btn");
+
+const chatSidebar = document.getElementById("chat-sidebar");
+const chatCloseBtn = document.getElementById("chat-close-btn");
+const selfNameDisplay = document.getElementById("self-name-display");
+const renameOpenBtn = document.getElementById("rename-open-btn");
+const renameForm = document.getElementById("rename-form");
+const renameInput = document.getElementById("rename-input");
+const renameCancelBtn = document.getElementById("rename-cancel-btn");
+const renameError = document.getElementById("rename-error");
+const chatMessages = document.getElementById("chat-messages");
+const jumpLatestBtn = document.getElementById("jump-latest-btn");
+const chatForm = document.getElementById("chat-form");
+const chatInput = document.getElementById("chat-input");
+
+const subRenderer = new SubtitleRenderer(subOverlay);
+
+const state = {
+  joined: false,
+  clientId: null,
+  selfName: "",
+  isHost: false,
+  inviteToken: initialRoomToken,
+  ws: null,
+  reconnectAttempt: 0,
+  reconnectTimer: null,
+  intentionalClose: false,
+
+  clockOffsetMs: 0,
+  rttMs: null,
+  pingBatch: [],
+  pingIntervalId: null,
+  driftIntervalId: null,
+
+  roomState: {
+    playing: false,
+    position: 0,
+    updated_at_ms: Date.now(),
+    playback_rate: 1.0,
+    seq: 0,
+    host_locked: false,
+  },
+  mediaInfo: null,
+  users: [],
+  subtitles: [],
+  subState: { active_id: null, offset_sec: 0 },
+  loadedSubId: null,
+
+  isApplyingRemote: false,
+  remoteCooldownUntil: 0,
+  isNudging: false,
+  localBufferingSent: false,
+
+  unreadCount: 0,
+  userScrolledUp: false,
+  idleTimer: null,
+  toastTimer: null,
+  isScrubbing: false,
+  subOffsetDebounce: null,
+  videoLoaded: false,
+};
+
+// --- Helpers ---
+
+function validateDisplayName(raw) {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (!cleaned || cleaned.length > MAX_NAME_LEN) return null;
+  return cleaned;
+}
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${String(h).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatClockTime(tsMs) {
+  const d = new Date(tsMs);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function showToast(text, durationMs = 2600) {
+  toastBanner.textContent = text;
+  toastBanner.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    toastBanner.hidden = true;
+  }, durationMs);
+}
+
+function setConnectionStatus(status) {
+  connDot.classList.remove("online", "connecting", "offline");
+  connDot.classList.add(status);
+  if (status !== "online") {
+    rttReadout.textContent = "-- ms";
+    driftReadout.textContent = "";
+  }
+}
+
+function canControlPlayback() {
+  return !state.roomState.host_locked || state.isHost;
+}
+
+function updateLockUi() {
+  const locked = Boolean(state.roomState.host_locked);
+  if (state.isHost) {
+    hostLockBtn.hidden = false;
+    lockStatusBadge.hidden = true;
+    hostLockLabel.textContent = locked ? "Unlock Controls" : "Lock Controls";
+    hostLockBtn.classList.toggle("is-active", locked);
+    setButtonIcon(hostLockBtn, locked ? "lock" : "unlock", 14);
+  } else {
+    hostLockBtn.hidden = true;
+    lockStatusBadge.hidden = !locked;
+  }
+
+  const disabled = !canControlPlayback();
+  playBtn.disabled = disabled;
+  back10Btn.disabled = disabled;
+  fwd10Btn.disabled = disabled;
+  scrubBar.classList.toggle("is-locked", disabled);
+}
+
+function checkBrowserCodecSupport(info) {
+  if (!info) return { ok: true, summary: "Waiting for media info…" };
+  const videoCodecMap = {
+    h264: "avc1.42E01E",
+    hevc: "hvc1.1.6.L93.B0",
+    h265: "hvc1.1.6.L93.B0",
+    av1: "av01.0.04M.08",
+    vp9: "vp9",
+    vp8: "vp8",
+  };
+  const audioCodecMap = {
+    aac: "mp4a.40.2",
+    opus: "opus",
+    vorbis: "vorbis",
+    mp3: "mp4a.40.34",
+    ac3: "ac-3",
+    eac3: "ec-3",
+  };
+
+  const baseMime = info.mime_type === "video/x-matroska" ? "video/mp4" : info.mime_type || "video/mp4";
+  const vTag = videoCodecMap[info.video_codec];
+  const aTag = audioCodecMap[info.audio_codec];
+
+  const containerPlay = videoEl.canPlayType(info.mime_type || "video/mp4");
+  const vPlay = vTag ? videoEl.canPlayType(`${baseMime}; codecs="${vTag}"`) : "";
+  const aPlay = aTag ? videoEl.canPlayType(`${baseMime}; codecs="${aTag}"`) : "";
+
+  const issues = [];
+  if (info.container.startsWith("MKV") && !containerPlay) {
+    issues.push("MKV container not natively supported in this browser");
+  }
+  if (vTag && !vPlay) {
+    issues.push(`Video (${info.video_codec.toUpperCase()}) unsupported in this browser`);
+  }
+  if (info.audio_codec && ((aTag && !aPlay) || (!aTag && info.audio_codec !== "aac"))) {
+    issues.push(`Audio (${info.audio_codec.toUpperCase()}) may play silent`);
+  }
+
+  if (issues.length === 0) {
+    return {
+      ok: true,
+      summary: `Browser decode check: OK (${info.video_codec.toUpperCase()}${info.audio_codec ? ` + ${info.audio_codec.toUpperCase()}` : ""})`,
+    };
+  }
+  return { ok: false, summary: `Browser decode check: ${issues.join("; ")}` };
+}
+
+function getBufferAheadSec() {
+  const cur = videoEl.currentTime || 0;
+  for (let i = 0; i < videoEl.buffered.length; i += 1) {
+    const start = videoEl.buffered.start(i);
+    const end = videoEl.buffered.end(i);
+    if (cur >= start - 0.5 && cur <= end) {
+      return Math.max(0, end - cur);
+    }
+  }
+  return 0;
+}
+
+function renderStatusCheck() {
+  const info = state.mediaInfo;
+  const codecStatus = checkBrowserCodecSupport(info);
+  const wsOnline = state.ws && state.ws.readyState === WebSocket.OPEN;
+  const bufAhead = getBufferAheadSec();
+  const lines = [
+    `WebSocket:      ${wsOnline ? "Connected" : "Offline"} (${state.rttMs !== null ? `${Math.round(state.rttMs)} ms RTT` : "--"})`,
+    `Buffer Ahead:   ${bufAhead.toFixed(1)}s`,
+    `Stream Bitrate: ${info ? `${info.total_bitrate_mbps} Mbps` : "--"}`,
+    `Container/Aud:  ${info ? (info.is_compatible ? "Browser-ready" : "Warnings present (check Media pill)") : "--"}`,
+    `Client Decode:  ${codecStatus.ok ? "Supported" : "Warning"}`,
+  ];
+  if (!codecStatus.ok) {
+    lines.push(`Detail:         ${codecStatus.summary.replace("Browser decode check: ", "")}`);
+  }
+  statusChecksBody.textContent = lines.join("\n");
+}
+
+function updateMediaInfoUi(info) {
+  state.mediaInfo = info;
+  if (!info) {
+    joinTitle.textContent = "Welcome to WatchRoomy";
+    joinMeta.textContent = "Enter a display name to enter the screening room.";
+    mediaFilename.textContent = "No movie selected";
+    mediaSpecs.textContent = "";
+    mediaPill.classList.remove("pill-warn");
+    mediaDetailsBody.textContent = "Waiting for the host to select a movie.";
+    browserCodecCheck.textContent = "No active media stream.";
+    browserCodecCheck.classList.remove("is-ok", "is-warn");
+    mediaWarnings.hidden = true;
+    remuxAudioRow.hidden = true;
+    remuxBtn.hidden = true;
+    errorRemuxBtn.hidden = true;
+    changeMovieBtn.hidden = true;
+    emptyStage.hidden = false;
+    emptyHostActions.hidden = !state.isHost;
+    emptyGuestNote.hidden = state.isHost;
+    renderStatusCheck();
+    return;
+  }
+
+  emptyStage.hidden = true;
+  changeMovieBtn.hidden = !state.isHost;
+
+  joinTitle.textContent = info.filename;
+  joinMeta.textContent = `${info.container} · ${info.resolution} · ${info.video_codec.toUpperCase()} · ${info.total_bitrate_mbps} Mbps`;
+
+  mediaFilename.textContent = info.filename;
+  mediaSpecs.textContent = `${info.video_codec.toUpperCase()} ${info.resolution} · ${info.total_bitrate_mbps} Mbps`;
+  mediaPill.classList.toggle("pill-warn", !info.is_compatible);
+
+  const lines = [
+    `File:      ${info.filename}`,
+    `Container: ${info.container} (${info.mime_type})`,
+    `Duration:  ${formatTime(info.duration)}`,
+    `Bitrate:   ${info.total_bitrate_mbps} Mbps`,
+    `Video:     ${info.video_codec} ${info.resolution} @ ${info.fps} fps`,
+    `Audio:     ${info.audio_codec ? `${info.audio_codec} (${info.audio_channels} ch, ${info.audio_sample_rate} Hz)` : "none"}`,
+  ];
+  mediaDetailsBody.textContent = lines.join("\n");
+
+  const codecCheck = checkBrowserCodecSupport(info);
+  browserCodecCheck.textContent = codecCheck.summary;
+  browserCodecCheck.classList.toggle("is-ok", codecCheck.ok);
+  browserCodecCheck.classList.toggle("is-warn", !codecCheck.ok);
+
+  if (info.warnings && info.warnings.length > 0) {
+    mediaWarnings.replaceChildren();
+    for (const w of info.warnings) {
+      const p = document.createElement("div");
+      p.textContent = `• ${w}`;
+      mediaWarnings.appendChild(p);
+    }
+    mediaWarnings.hidden = false;
+  } else {
+    mediaWarnings.hidden = true;
+  }
+
+  const hasMultiAudio = Array.isArray(info.audio_streams) && info.audio_streams.length > 1;
+  if (state.isHost && hasMultiAudio) {
+    remuxAudioSelect.replaceChildren();
+    for (const a of info.audio_streams) {
+      const opt = document.createElement("option");
+      opt.value = String(a.audio_index);
+      const lang = a.language && a.language !== "und" ? a.language.toUpperCase() : "UND";
+      const title = a.title ? ` — ${a.title}` : "";
+      opt.textContent = `[${a.audio_index}] ${lang} · ${a.codec_name.toUpperCase()} ${a.channels}ch${title}`;
+      if (a.audio_index === info.selected_audio_index) {
+        opt.selected = true;
+      }
+      remuxAudioSelect.appendChild(opt);
+    }
+    remuxAudioRow.hidden = false;
+  } else {
+    remuxAudioRow.hidden = true;
+  }
+
+  const showRemux = state.isHost && ((info.needs_remux && !info.is_remuxed) || hasMultiAudio);
+  remuxBtn.hidden = !showRemux;
+  remuxBtn.disabled = false;
+  remuxBtn.textContent = info.is_remuxed && hasMultiAudio ? "Re-mux with Selected Audio" : "Stream-Copy Remux to MP4";
+  errorRemuxBtn.hidden = !(state.isHost && info.needs_remux && !info.is_remuxed);
+  renderStatusCheck();
+}
+
+function renderUsers(users) {
+  state.users = Array.isArray(users) ? users : [];
+  usersCount.textContent = String(state.users.length);
+  usersList.replaceChildren();
+
+  const bufferingNames = [];
+  for (const u of state.users) {
+    if (u.client_id === state.clientId && u.name && u.name !== state.selfName) {
+      state.selfName = u.name;
+      selfNameDisplay.textContent = u.name;
+      localStorage.setItem(STORAGE_NAME_KEY, u.name);
+    }
+
+    if (u.is_buffering) {
+      bufferingNames.push(u.name);
+    }
+
+    const li = document.createElement("li");
+    li.className = "user-row";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "user-row-name";
+    nameSpan.textContent = u.name;
+    li.appendChild(nameSpan);
+
+    const badges = document.createElement("span");
+    badges.className = "user-badges";
+
+    if (u.is_buffering) {
+      const buf = document.createElement("span");
+      buf.className = "buf-badge";
+      buf.textContent = "BUF";
+      badges.appendChild(buf);
+    }
+    if (u.is_host) {
+      const host = document.createElement("span");
+      host.className = "host-badge";
+      host.textContent = "HOST";
+      badges.appendChild(host);
+    }
+    li.appendChild(badges);
+    usersList.appendChild(li);
+  }
+
+  updateBufferingOverlay(bufferingNames);
+}
+
+function updateBufferingOverlay(names) {
+  if (!names || names.length === 0) {
+    bufferingOverlay.hidden = true;
+    return;
+  }
+  if (names.length === 1) {
+    bufferingText.textContent = `${names[0]} is buffering…`;
+  } else {
+    bufferingText.textContent = `${names.join(", ")} are buffering…`;
+  }
+  bufferingOverlay.hidden = false;
+}
+
+function appendChatEntry(entry, { scroll = true } = {}) {
+  const wrapper = document.createElement("div");
+
+  if (entry.type === "system") {
+    wrapper.className = "chat-system";
+    wrapper.textContent = `[${formatClockTime(entry.ts_ms)}] ${entry.text}`;
+  } else {
+    wrapper.className = "chat-msg";
+
+    const head = document.createElement("div");
+    head.className = "chat-msg-head";
+
+    const author = document.createElement("span");
+    author.className = "chat-author";
+    if (entry.client_id && entry.client_id === state.clientId) {
+      author.classList.add("is-self");
+    }
+    author.textContent = entry.name || "Guest";
+    head.appendChild(author);
+
+    if (entry.is_host) {
+      const host = document.createElement("span");
+      host.className = "host-badge";
+      host.textContent = "HOST";
+      head.appendChild(host);
+    }
+
+    const ts = document.createElement("span");
+    ts.className = "chat-ts mono";
+    ts.textContent = formatClockTime(entry.ts_ms);
+    head.appendChild(ts);
+
+    const body = document.createElement("div");
+    body.className = "chat-body";
+    body.textContent = entry.text;
+
+    wrapper.appendChild(head);
+    wrapper.appendChild(body);
+  }
+
+  chatMessages.appendChild(wrapper);
+
+  if (scroll) {
+    if (!state.userScrolledUp) {
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    } else {
+      jumpLatestBtn.hidden = false;
+    }
+  }
+}
+
+function renderChatHistory(history) {
+  chatMessages.replaceChildren();
+  for (const entry of history || []) {
+    appendChatEntry(entry, { scroll: false });
+  }
+  state.userScrolledUp = false;
+  jumpLatestBtn.hidden = true;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// --- Subtitles ---
+
+async function loadSubtitleTrack(trackId) {
+  if (!trackId) {
+    state.loadedSubId = null;
+    subRenderer.disable();
+    subMenuBtn.classList.remove("is-active");
+    return;
+  }
+
+  const track = state.subtitles.find((t) => t.id === trackId);
+  if (!track) {
+    state.loadedSubId = null;
+    subRenderer.disable();
+    subMenuBtn.classList.remove("is-active");
+    return;
+  }
+
+  if (state.loadedSubId === track.id && subRenderer.enabled) {
+    return;
+  }
+
+  try {
+    const resp = await fetch(track.url, { credentials: "same-origin", cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const vttText = await resp.text();
+    const cues = parseVtt(vttText);
+    state.loadedSubId = track.id;
+    subRenderer.setCues(cues);
+    subRenderer.renderAt(videoEl.currentTime);
+    subMenuBtn.classList.add("is-active");
+  } catch (err) {
+    showToast(`Failed to load subtitle track: ${err.message}`);
+  }
+}
+
+function renderSubtitleMenu() {
+  subTrackList.replaceChildren();
+
+  const offBtn = document.createElement("button");
+  offBtn.type = "button";
+  offBtn.className = "btn btn-ghost sub-track-btn";
+  if (!state.subState.active_id) offBtn.classList.add("selected");
+  const offLabel = document.createElement("span");
+  offLabel.textContent = "Off";
+  offBtn.appendChild(offLabel);
+  offBtn.addEventListener("click", () => selectSubtitle(null));
+  subTrackList.appendChild(offBtn);
+
+  for (const track of state.subtitles) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-ghost sub-track-btn";
+    if (state.subState.active_id === track.id) btn.classList.add("selected");
+
+    const lbl = document.createElement("span");
+    lbl.textContent = track.label;
+    btn.appendChild(lbl);
+
+    const src = document.createElement("span");
+    src.className = "mono muted-label";
+    src.textContent = track.source.toUpperCase();
+    btn.appendChild(src);
+
+    btn.addEventListener("click", () => selectSubtitle(track.id));
+    subTrackList.appendChild(btn);
+  }
+
+  const offset = Number(state.subState.offset_sec || 0);
+  subOffsetInput.value = String(offset);
+  subOffsetVal.textContent = `${offset >= 0 ? "+" : ""}${offset.toFixed(1)}s`;
+  subRenderer.setOffset(offset);
+  subRenderer.renderAt(videoEl.currentTime);
+}
+
+function selectSubtitle(subId) {
+  sendWs({
+    type: "sub_select",
+    id: subId,
+    offset_sec: Number(state.subState.offset_sec || 0),
+  });
+}
+
+function updateSubtitleOffset(nextOffset, { syncWs = true } = {}) {
+  const clamped = Math.round(Math.max(-120, Math.min(120, nextOffset)) * 100) / 100;
+  state.subState.offset_sec = clamped;
+  subOffsetInput.value = String(clamped);
+  subOffsetVal.textContent = `${clamped >= 0 ? "+" : ""}${clamped.toFixed(1)}s`;
+  subRenderer.setOffset(clamped);
+  subRenderer.renderAt(videoEl.currentTime);
+
+  if (syncWs) {
+    clearTimeout(state.subOffsetDebounce);
+    state.subOffsetDebounce = setTimeout(() => {
+      sendWs({
+        type: "sub_select",
+        id: state.subState.active_id,
+        offset_sec: clamped,
+      });
+    }, 150);
+  }
+}
+
+async function uploadSubtitleFile(file) {
+  if (!file) return;
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".srt") && !lower.endsWith(".vtt")) {
+    showToast("Only .srt and .vtt subtitle files are supported.");
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showToast("Subtitle file exceeds 5 MB limit.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  const uploadUrl = initialRoomToken
+    ? `/api/subtitles?token=${encodeURIComponent(initialRoomToken)}`
+    : "/api/subtitles";
+
+  try {
+    showToast(`Uploading ${file.name}…`, 4000);
+    const resp = await fetch(uploadUrl, {
+      method: "POST",
+      body: formData,
+      credentials: "same-origin",
+    });
+    const payload = await resp.json();
+    if (!resp.ok) {
+      throw new Error(payload.error || `Upload failed (${resp.status})`);
+    }
+    showToast(`Loaded subtitle: ${payload.label}`);
+  } catch (err) {
+    showToast(`Subtitle upload error: ${err.message}`);
+  }
+}
+
+// --- Clock Sync & Playback Sync Engine ---
+
+function expectedPosition(roomState) {
+  let pos = Number(roomState.position || 0);
+  if (roomState.playing) {
+    const serverNow = Date.now() + state.clockOffsetMs;
+    const elapsedSec = Math.max(0, (serverNow - Number(roomState.updated_at_ms || serverNow)) / 1000);
+    pos += elapsedSec * Number(roomState.playback_rate || 1.0);
+  }
+  const dur = videoEl.duration || state.mediaInfo?.duration || 0;
+  if (dur > 0) pos = Math.min(pos, dur);
+  return Math.max(0, pos);
+}
+
+function startRemoteGuard() {
+  state.isApplyingRemote = true;
+  state.remoteCooldownUntil = performance.now() + REMOTE_COOLDOWN_MS;
+}
+
+function endRemoteGuardSoon() {
+  setTimeout(() => {
+    state.isApplyingRemote = false;
+  }, 160);
+}
+
+function isRemoteGuarded() {
+  return state.isApplyingRemote || performance.now() < state.remoteCooldownUntil;
+}
+
+function correctDrift(targetPos, forceSeek = false) {
+  if (!Number.isFinite(targetPos) || videoEl.readyState < 1) return;
+
+  const drift = targetPos - videoEl.currentTime; // + means client behind, - means client ahead
+  const absDrift = Math.abs(drift);
+  const driftMs = Math.round(drift * 1000);
+  driftReadout.textContent = `${driftMs >= 0 ? "+" : ""}${driftMs}ms`;
+
+  if (forceSeek || absDrift > 2.0) {
+    startRemoteGuard();
+    videoEl.currentTime = targetPos;
+    videoEl.playbackRate = state.roomState.playback_rate || 1.0;
+    state.isNudging = false;
+    endRemoteGuardSoon();
+    return;
+  }
+
+  if (absDrift >= 0.25) {
+    videoEl.playbackRate = drift > 0 ? 1.04 : 0.96;
+    state.isNudging = true;
+  } else if (state.isNudging && absDrift <= 0.15) {
+    videoEl.playbackRate = state.roomState.playback_rate || 1.0;
+    state.isNudging = false;
+  }
+}
+
+async function applyServerState(nextState, { forceSeek = false } = {}) {
+  if (!nextState) return;
+  if (!forceSeek && !nextState.sync && Number(nextState.seq) < Number(state.roomState.seq)) {
+    return;
+  }
+
+  state.roomState = { ...state.roomState, ...nextState };
+  updateLockUi();
+
+  const targetPos = expectedPosition(state.roomState);
+  startRemoteGuard();
+
+  try {
+    if (state.roomState.playing) {
+      const diff = Math.abs(targetPos - videoEl.currentTime);
+      if (videoEl.readyState >= 1 && (forceSeek || diff > 2.0 || (videoEl.paused && diff > 0.3))) {
+        videoEl.currentTime = targetPos;
+      }
+      if (videoEl.paused) {
+        try {
+          await videoEl.play();
+          autoplayBanner.hidden = true;
+        } catch (_autoplayErr) {
+          autoplayBanner.hidden = false;
+          showToast("Browser blocked autoplay — click Start Synced Playback.", 4000);
+        }
+      }
+      correctDrift(targetPos, forceSeek);
+    } else {
+      autoplayBanner.hidden = true;
+      if (!videoEl.paused) {
+        videoEl.pause();
+      }
+      videoEl.playbackRate = 1.0;
+      state.isNudging = false;
+      driftReadout.textContent = "";
+      if (videoEl.readyState >= 1 && (forceSeek || Math.abs(targetPos - videoEl.currentTime) > 0.25)) {
+        videoEl.currentTime = targetPos;
+      }
+    }
+  } finally {
+    endRemoteGuardSoon();
+    updatePlayIcon();
+    updateTimeUi();
+  }
+}
+
+function sendControl(action, position) {
+  if (!state.joined) return;
+  if (!canControlPlayback()) {
+    showToast("Controls are locked to the host.");
+    return;
+  }
+  sendWs({
+    type: "control",
+    action,
+    position: Math.max(0, Number(position)),
+    seq: state.roomState.seq,
+  });
+}
+
+function runClockSync() {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+  state.pingBatch = [];
+  for (let i = 0; i < 3; i += 1) {
+    setTimeout(() => {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        sendWs({ type: "ping", t0: Date.now() });
+      }
+    }, i * 120);
+  }
+}
+
+function handlePong(msg) {
+  const t0 = Number(msg.t0);
+  const serverMs = Number(msg.server_ms);
+  const t1 = Date.now();
+  if (!Number.isFinite(t0) || !Number.isFinite(serverMs)) return;
+
+  const rtt = Math.max(0, t1 - t0);
+  const offset = serverMs - (t0 + t1) / 2;
+  state.pingBatch.push({ rtt, offset });
+
+  if (state.pingBatch.length >= 1) {
+    const best = state.pingBatch.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+    state.rttMs = best.rtt;
+    state.clockOffsetMs = best.offset;
+    rttReadout.textContent = `${Math.round(best.rtt)} ms`;
+  }
+}
+
+// --- WebSocket Connection & Reconnect ---
+
+function buildWsUrl(nameTokenOverride = null) {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const params = new URLSearchParams();
+  if (initialRoomToken) params.set("token", initialRoomToken);
+  if (initialHostToken) params.set("host", initialHostToken);
+  if (nameTokenOverride) params.set("name", nameTokenOverride);
+  const qs = params.toString();
+  return `${proto}//${window.location.host}/ws${qs ? `?${qs}` : ""}`;
+}
+
+function sendWs(payload) {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    state.ws.send(JSON.stringify(payload));
+  }
+}
+
+function connectWebSocket(displayName) {
+  clearTimeout(state.reconnectTimer);
+  if (state.ws) {
+    state.intentionalClose = true;
+    state.ws.close();
+  }
+
+  setConnectionStatus("connecting");
+  state.intentionalClose = false;
+
+  const ws = new WebSocket(buildWsUrl());
+  state.ws = ws;
+
+  ws.addEventListener("open", () => {
+    state.reconnectAttempt = 0;
+    setConnectionStatus("online");
+    ws.send(JSON.stringify({ type: "hello", name: displayName }));
+  });
+
+  ws.addEventListener("message", async (ev) => {
+    let msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+
+    switch (msg.type) {
+      case "welcome": {
+        state.joined = true;
+        state.clientId = msg.client_id;
+        state.selfName = msg.name;
+        state.isHost = Boolean(msg.is_host);
+        if (msg.invite_token) state.inviteToken = msg.invite_token;
+
+        localStorage.setItem(STORAGE_NAME_KEY, msg.name);
+        selfNameDisplay.textContent = msg.name;
+        joinGate.hidden = true;
+        joinError.hidden = true;
+        joinSubmitBtn.disabled = false;
+
+        updateMediaInfoUi(msg.media_info);
+        renderUsers(msg.users);
+        renderChatHistory(msg.chat_history);
+
+        state.subtitles = msg.subtitles || [];
+        state.subState = msg.sub_state || { active_id: null, offset_sec: 0 };
+        renderSubtitleMenu();
+        await loadSubtitleTrack(state.subState.active_id);
+
+        if (msg.media_info && !state.videoLoaded) {
+          state.videoLoaded = true;
+          const vUrl = initialRoomToken
+            ? `/api/video?token=${encodeURIComponent(initialRoomToken)}`
+            : "/api/video";
+          videoEl.src = vUrl;
+        }
+
+        await applyServerState(msg.state, { forceSeek: true });
+        runClockSync();
+        startIntervals();
+        break;
+      }
+
+      case "pong":
+        handlePong(msg);
+        break;
+
+      case "keepalive":
+        break;
+
+      case "state":
+        await applyServerState(msg, { forceSeek: false });
+        break;
+
+      case "users":
+        renderUsers(msg.users);
+        break;
+
+      case "buffering":
+        renderUsers(msg.users);
+        break;
+
+      case "chat":
+        if (msg.message) {
+          appendChatEntry(msg.message);
+          if (
+            msg.message.type === "chat" &&
+            msg.message.client_id !== state.clientId &&
+            chatSidebar.classList.contains("collapsed")
+          ) {
+            state.unreadCount += 1;
+            chatUnread.textContent = String(state.unreadCount);
+            chatUnread.hidden = false;
+          }
+        }
+        break;
+
+      case "subtitles_updated":
+        state.subtitles = msg.subtitles || [];
+        state.subState = msg.sub_state || { active_id: null, offset_sec: 0 };
+        renderSubtitleMenu();
+        await loadSubtitleTrack(state.subState.active_id);
+        break;
+
+      case "media_updated": {
+        updateMediaInfoUi(msg.media_info);
+        state.videoLoaded = true;
+        playbackErrorBanner.hidden = true;
+        const vUrl = initialRoomToken
+          ? `/api/video?token=${encodeURIComponent(initialRoomToken)}&v=${Date.now()}`
+          : `/api/video?v=${Date.now()}`;
+        startRemoteGuard();
+        videoEl.src = vUrl;
+        videoEl.addEventListener(
+          "loadedmetadata",
+          () => {
+            applyServerState(state.roomState, { forceSeek: true });
+          },
+          { once: true }
+        );
+        break;
+      }
+
+      case "remux_progress": {
+        if (msg.active) {
+          remuxProgressOverlay.hidden = false;
+          const pct = Math.max(0, Math.min(100, Number(msg.pct || 0)));
+          remuxProgressFill.style.width = `${pct}%`;
+          remuxProgressLabel.textContent = msg.filename
+            ? `Preparing ${msg.filename} (stream-copy): ${pct}%`
+            : `Preparing stream: ${pct}%`;
+        } else {
+          remuxProgressOverlay.hidden = true;
+        }
+        break;
+      }
+
+      case "error":
+        if (!state.joined || msg.code === "invalid_name") {
+          if (!state.joined) {
+            joinError.textContent = msg.message || "Invalid display name.";
+            joinError.hidden = false;
+            joinSubmitBtn.disabled = false;
+          } else {
+            renameError.textContent = msg.message || "Invalid display name.";
+            renameError.hidden = false;
+          }
+        } else {
+          showToast(msg.message || "Action rejected.");
+        }
+        break;
+    }
+  });
+
+  ws.addEventListener("close", () => {
+    stopIntervals();
+    setConnectionStatus("offline");
+    if (state.intentionalClose || !state.joined) {
+      return;
+    }
+    const delay = Math.min(10000, 1000 * 2 ** state.reconnectAttempt);
+    state.reconnectAttempt += 1;
+    showToast(`Connection lost. Reconnecting in ${(delay / 1000).toFixed(0)}s…`, delay);
+    state.reconnectTimer = setTimeout(() => {
+      connectWebSocket(state.selfName || joinNameInput.value);
+    }, delay);
+  });
+}
+
+function startIntervals() {
+  stopIntervals();
+  state.pingIntervalId = setInterval(runClockSync, 30000);
+  state.driftIntervalId = setInterval(() => {
+    if (state.joined && state.roomState.playing && !videoEl.paused) {
+      correctDrift(expectedPosition(state.roomState), false);
+    }
+  }, 1000);
+}
+
+function stopIntervals() {
+  clearInterval(state.pingIntervalId);
+  clearInterval(state.driftIntervalId);
+  state.pingIntervalId = null;
+  state.driftIntervalId = null;
+}
+
+// --- Video & Control Bar ---
+
+function updatePlayIcon() {
+  setButtonIcon(playBtn, videoEl.paused ? "play" : "pause", 18);
+}
+
+function updateMuteIcon() {
+  const muted = videoEl.muted || videoEl.volume === 0;
+  setButtonIcon(muteBtn, muted ? "volumeMute" : "volumeHigh", 18);
+}
+
+function updateTimeUi() {
+  const dur = videoEl.duration || state.mediaInfo?.duration || 0;
+  const cur = videoEl.currentTime || 0;
+  timecodeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+
+  if (!state.isScrubbing && dur > 0) {
+    const pct = Math.max(0, Math.min(100, (cur / dur) * 100));
+    scrubProgress.style.width = `${pct}%`;
+    scrubThumb.style.left = `${pct}%`;
+    scrubBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  }
+
+  if (dur > 0 && videoEl.buffered.length > 0) {
+    const bufEnd = videoEl.buffered.end(videoEl.buffered.length - 1);
+    scrubBuffered.style.width = `${Math.min(100, (bufEnd / dur) * 100)}%`;
+  }
+}
+
+function togglePlayPause() {
+  if (!canControlPlayback()) {
+    showToast("Controls are locked to the host.");
+    return;
+  }
+  if (videoEl.paused) {
+    sendControl("play", videoEl.currentTime);
+  } else {
+    sendControl("pause", videoEl.currentTime);
+  }
+}
+
+function seekBy(deltaSec) {
+  if (!canControlPlayback()) {
+    showToast("Controls are locked to the host.");
+    return;
+  }
+  const dur = videoEl.duration || state.mediaInfo?.duration || 0;
+  const target = Math.max(0, dur > 0 ? Math.min(dur, videoEl.currentTime + deltaSec) : videoEl.currentTime + deltaSec);
+  sendControl("seek", target);
+}
+
+function reportBuffering(isBuffering) {
+  if (!state.joined || state.localBufferingSent === isBuffering) return;
+  state.localBufferingSent = isBuffering;
+  sendWs({ type: "buffering", is_buffering: isBuffering });
+}
+
+function wakeControls() {
+  playerShell.classList.remove("controls-hidden");
+  clearTimeout(state.idleTimer);
+  if (!videoEl.paused && subMenu.hidden) {
+    state.idleTimer = setTimeout(() => {
+      playerShell.classList.add("controls-hidden");
+    }, CONTROL_IDLE_MS);
+  }
+}
+
+// Subtitle animation loop for crisp cue transitions
+function tickSubtitles() {
+  if (subRenderer.enabled) {
+    subRenderer.renderAt(videoEl.currentTime);
+  }
+  requestAnimationFrame(tickSubtitles);
+}
+requestAnimationFrame(tickSubtitles);
+
+// Video events (strictly guarded against echoing remote updates!)
+videoEl.addEventListener("loadedmetadata", () => {
+  updateTimeUi();
+  if (state.joined) {
+    applyServerState(state.roomState, { forceSeek: true });
+  }
+});
+
+videoEl.addEventListener("timeupdate", updateTimeUi);
+videoEl.addEventListener("progress", updateTimeUi);
+
+videoEl.addEventListener("play", () => {
+  updatePlayIcon();
+  wakeControls();
+  if (!isRemoteGuarded()) {
+    sendControl("play", videoEl.currentTime);
+  }
+});
+
+videoEl.addEventListener("pause", () => {
+  updatePlayIcon();
+  wakeControls();
+  reportBuffering(false);
+  if (!isRemoteGuarded()) {
+    sendControl("pause", videoEl.currentTime);
+  }
+});
+
+videoEl.addEventListener("seeked", () => {
+  updateTimeUi();
+  subRenderer.renderAt(videoEl.currentTime);
+  reportBuffering(false);
+});
+
+videoEl.addEventListener("waiting", () => {
+  if (state.roomState.playing) {
+    reportBuffering(true);
+  }
+});
+
+function reloadVideoStream() {
+  playbackErrorBanner.hidden = true;
+  const resumeAt = expectedPosition(state.roomState);
+  const vUrl = initialRoomToken
+    ? `/api/video?token=${encodeURIComponent(initialRoomToken)}&v=${Date.now()}`
+    : `/api/video?v=${Date.now()}`;
+  startRemoteGuard();
+  videoEl.src = vUrl;
+  videoEl.addEventListener(
+    "loadedmetadata",
+    () => {
+      applyServerState({ ...state.roomState, position: resumeAt, updated_at_ms: Date.now() }, { forceSeek: true });
+    },
+    { once: true }
+  );
+}
+
+async function triggerHostRemux(btnEl = remuxBtn) {
+  if (!state.isHost) return;
+  btnEl.disabled = true;
+  btnEl.textContent = "Remuxing (stream-copy)…";
+  const url = initialRoomToken
+    ? `/api/remux?token=${encodeURIComponent(initialRoomToken)}${initialHostToken ? `&host=${encodeURIComponent(initialHostToken)}` : ""}`
+    : "/api/remux";
+  const bodyPayload = remuxAudioRow.hidden
+    ? null
+    : JSON.stringify({ audio_index: parseInt(remuxAudioSelect.value || "0", 10) });
+
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: bodyPayload ? { "Content-Type": "application/json" } : {},
+      body: bodyPayload,
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Remux failed");
+    showToast("Stream-copy MP4 remux complete.");
+    mediaPopover.hidden = true;
+    playbackErrorBanner.hidden = true;
+  } catch (err) {
+    showToast(`Remux failed: ${err.message}`, 4000);
+    btnEl.disabled = false;
+    btnEl.textContent = "Stream-Copy Remux to MP4";
+  }
+}
+
+videoEl.addEventListener("playing", () => {
+  autoplayBanner.hidden = true;
+  playbackErrorBanner.hidden = true;
+  reportBuffering(false);
+  updatePlayIcon();
+});
+
+videoEl.addEventListener("error", () => {
+  const errCode = videoEl.error?.code;
+  const info = state.mediaInfo;
+  let title = "Video Playback Error";
+  let detail = "The browser failed to decode or load this media stream.";
+
+  if (errCode === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED || errCode === MediaError.MEDIA_ERR_DECODE) {
+    if (info && info.container.startsWith("MKV")) {
+      title = "Unsupported MKV Container";
+      detail = "This browser cannot play MKV directly. Host should run --remux or click Stream-Copy Remux to MP4.";
+    } else if (info && ["hevc", "h265", "av1"].includes(info.video_codec)) {
+      title = `Unsupported Video Codec (${info.video_codec.toUpperCase()})`;
+      detail = `This browser/OS cannot hardware-decode ${info.video_codec.toUpperCase()}. Try Chrome/Chromium with hardware decode enabled, or an H.264 release.`;
+    } else {
+      detail = "Codec or container is unsupported by this browser. Host can try Stream-Copy Remux to MP4, or try Chromium.";
+    }
+  } else if (errCode === MediaError.MEDIA_ERR_NETWORK) {
+    title = "Stream Network Interrupted";
+    detail = "The video Range stream dropped or timed out. Click Reload Stream or check your connection/tunnel.";
+  }
+
+  playbackErrorTitle.textContent = title;
+  playbackErrorDetail.textContent = detail;
+  errorRemuxBtn.hidden = !(state.isHost && info && info.needs_remux && !info.is_remuxed);
+  playbackErrorBanner.hidden = false;
+});
+
+autoplayStartBtn.addEventListener("click", async () => {
+  autoplayBanner.hidden = true;
+  await applyServerState(state.roomState, { forceSeek: true });
+});
+
+autoplayMutedBtn.addEventListener("click", async () => {
+  videoEl.muted = true;
+  updateMuteIcon();
+  autoplayBanner.hidden = true;
+  await applyServerState(state.roomState, { forceSeek: true });
+});
+
+errorReloadBtn.addEventListener("click", reloadVideoStream);
+errorRemuxBtn.addEventListener("click", () => triggerHostRemux(errorRemuxBtn));
+reloadStreamBtn.addEventListener("click", () => {
+  closeAllPopovers();
+  reloadVideoStream();
+});
+
+videoEl.addEventListener("canplay", () => {
+  reportBuffering(false);
+});
+
+videoEl.addEventListener("click", (e) => {
+  if (e.target === videoEl) {
+    togglePlayPause();
+  }
+});
+
+videoEl.addEventListener("dblclick", () => {
+  toggleFullscreen();
+});
+
+// Control bar buttons
+playBtn.addEventListener("click", togglePlayPause);
+back10Btn.addEventListener("click", () => seekBy(-10));
+fwd10Btn.addEventListener("click", () => seekBy(10));
+
+muteBtn.addEventListener("click", () => {
+  videoEl.muted = !videoEl.muted;
+  updateMuteIcon();
+});
+
+volumeSlider.addEventListener("input", () => {
+  videoEl.volume = Number(volumeSlider.value);
+  videoEl.muted = videoEl.volume === 0;
+  updateMuteIcon();
+});
+
+// Scrub bar interaction
+function scrubPositionFromEvent(clientX) {
+  const rect = scrubBar.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  const dur = videoEl.duration || state.mediaInfo?.duration || 0;
+  return { ratio, seconds: ratio * dur };
+}
+
+scrubBar.addEventListener("mousemove", (e) => {
+  const { ratio, seconds } = scrubPositionFromEvent(e.clientX);
+  scrubTooltip.textContent = formatTime(seconds);
+  scrubTooltip.style.left = `${ratio * 100}%`;
+  scrubTooltip.hidden = false;
+});
+
+scrubBar.addEventListener("mouseleave", () => {
+  if (!state.isScrubbing) scrubTooltip.hidden = true;
+});
+
+scrubBar.addEventListener("pointerdown", (e) => {
+  if (!canControlPlayback()) {
+    showToast("Controls are locked to the host.");
+    return;
+  }
+  state.isScrubbing = true;
+  scrubBar.setPointerCapture(e.pointerId);
+  const updatePreview = (clientX) => {
+    const { ratio, seconds } = scrubPositionFromEvent(clientX);
+    scrubProgress.style.width = `${ratio * 100}%`;
+    scrubThumb.style.left = `${ratio * 100}%`;
+    scrubTooltip.textContent = formatTime(seconds);
+    scrubTooltip.style.left = `${ratio * 100}%`;
+    scrubTooltip.hidden = false;
+    return seconds;
+  };
+  updatePreview(e.clientX);
+
+  const onMove = (ev) => updatePreview(ev.clientX);
+  const onUp = (ev) => {
+    scrubBar.removeEventListener("pointermove", onMove);
+    scrubBar.removeEventListener("pointerup", onUp);
+    state.isScrubbing = false;
+    scrubTooltip.hidden = true;
+    const targetSec = updatePreview(ev.clientX);
+    sendControl("seek", targetSec);
+  };
+  scrubBar.addEventListener("pointermove", onMove);
+  scrubBar.addEventListener("pointerup", onUp);
+});
+
+// Fullscreen on outer #app-shell (keeps subtitles + chat sidebar accessible!)
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    appShell.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+fullscreenBtn.addEventListener("click", toggleFullscreen);
+
+document.addEventListener("fullscreenchange", () => {
+  const inFs = Boolean(document.fullscreenElement);
+  setButtonIcon(fullscreenBtn, inFs ? "exitFullscreen" : "fullscreen", 18);
+});
+
+// Idle mouse hiding on player
+playerShell.addEventListener("mousemove", wakeControls);
+playerShell.addEventListener("mouseenter", wakeControls);
+
+// Drag & Drop Subtitles on playerShell
+let dragDepth = 0;
+playerShell.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragDepth += 1;
+  dropOverlay.hidden = false;
+});
+playerShell.addEventListener("dragover", (e) => {
+  e.preventDefault();
+});
+playerShell.addEventListener("dragleave", (e) => {
+  e.preventDefault();
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.hidden = true;
+});
+playerShell.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dropOverlay.hidden = true;
+  const file = e.dataTransfer?.files?.[0];
+  if (file) uploadSubtitleFile(file);
+});
+
+// Top bar actions & Popovers
+function closeAllPopovers(except = null) {
+  if (except !== mediaPopover) mediaPopover.hidden = true;
+  if (except !== usersDropdown) {
+    usersDropdown.hidden = true;
+    usersPill.setAttribute("aria-expanded", "false");
+  }
+  if (except !== statusGuidePopover) {
+    statusGuidePopover.hidden = true;
+    statusGuideBtn.setAttribute("aria-expanded", "false");
+  }
+  if (except !== subMenu) {
+    subMenu.hidden = true;
+    subMenuBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+mediaPill.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const nextHidden = !mediaPopover.hidden;
+  closeAllPopovers(mediaPopover);
+  mediaPopover.hidden = nextHidden;
+});
+
+usersPill.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const nextHidden = !usersDropdown.hidden;
+  closeAllPopovers(usersDropdown);
+  usersDropdown.hidden = nextHidden;
+  usersPill.setAttribute("aria-expanded", String(!nextHidden));
+});
+
+statusGuideBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const nextHidden = !statusGuidePopover.hidden;
+  closeAllPopovers(statusGuidePopover);
+  if (!nextHidden) renderStatusCheck();
+  statusGuidePopover.hidden = nextHidden;
+  statusGuideBtn.setAttribute("aria-expanded", String(!nextHidden));
+});
+
+subMenuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const nextHidden = !subMenu.hidden;
+  closeAllPopovers(subMenu);
+  subMenu.hidden = nextHidden;
+  subMenuBtn.setAttribute("aria-expanded", String(!nextHidden));
+  wakeControls();
+});
+
+[mediaPopover, usersDropdown, statusGuidePopover, subMenu].forEach((el) => {
+  el.addEventListener("click", (e) => e.stopPropagation());
+});
+
+document.addEventListener("click", () => closeAllPopovers());
+
+hostLockBtn.addEventListener("click", () => {
+  if (!state.isHost) return;
+  sendWs({ type: "host_lock", locked: !state.roomState.host_locked });
+});
+
+resyncBtn.addEventListener("click", () => {
+  runClockSync();
+  applyServerState(state.roomState, { forceSeek: true });
+  showToast("Resynced to room clock.");
+});
+
+copyInviteBtn.addEventListener("click", async () => {
+  const token = state.inviteToken || initialRoomToken;
+  const inviteUrl = token
+    ? `${window.location.origin}/?token=${encodeURIComponent(token)}`
+    : `${window.location.origin}/`;
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    copyInviteLabel.textContent = "Copied";
+    setButtonIcon(copyInviteBtn, "check", 14);
+    setTimeout(() => {
+      copyInviteLabel.textContent = "Copy Invite";
+      setButtonIcon(copyInviteBtn, "copy", 14);
+    }, 1800);
+  } catch {
+    showToast(`Invite URL: ${inviteUrl}`, 5000);
+  }
+});
+
+remuxBtn.addEventListener("click", () => triggerHostRemux(remuxBtn));
+
+// Subtitle menu controls
+subOffsetMinus.addEventListener("click", () => {
+  updateSubtitleOffset(Number(state.subState.offset_sec || 0) - 0.5);
+});
+subOffsetPlus.addEventListener("click", () => {
+  updateSubtitleOffset(Number(state.subState.offset_sec || 0) + 0.5);
+});
+subOffsetReset.addEventListener("click", () => {
+  updateSubtitleOffset(0);
+});
+subOffsetInput.addEventListener("change", () => {
+  const val = parseFloat(subOffsetInput.value);
+  if (Number.isFinite(val)) updateSubtitleOffset(val);
+});
+
+subSizeSlider.addEventListener("input", () => {
+  const px = parseInt(subSizeSlider.value, 10);
+  subSizeVal.textContent = `${px}px`;
+  subRenderer.setStyle({ fontSizePx: px });
+  subRenderer.renderAt(videoEl.currentTime);
+});
+
+subBgSlider.addEventListener("input", () => {
+  const op = parseFloat(subBgSlider.value);
+  subBgVal.textContent = `${Math.round(op * 100)}%`;
+  subRenderer.setStyle({ bgOpacity: op });
+  subRenderer.renderAt(videoEl.currentTime);
+});
+
+subUploadBtn.addEventListener("click", () => subFileInput.click());
+subFileInput.addEventListener("change", () => {
+  const file = subFileInput.files?.[0];
+  if (file) uploadSubtitleFile(file);
+  subFileInput.value = "";
+});
+
+// Chat sidebar & Rename
+function toggleChatSidebar() {
+  const collapsed = chatSidebar.classList.toggle("collapsed");
+  if (!collapsed) {
+    state.unreadCount = 0;
+    chatUnread.hidden = true;
+    chatUnread.textContent = "0";
+    if (!state.userScrolledUp) {
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+  }
+}
+
+chatToggleBtn.addEventListener("click", toggleChatSidebar);
+chatCloseBtn.addEventListener("click", toggleChatSidebar);
+
+chatMessages.addEventListener("scroll", () => {
+  const distFromBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight;
+  state.userScrolledUp = distFromBottom > 40;
+  if (!state.userScrolledUp) {
+    jumpLatestBtn.hidden = true;
+  }
+});
+
+jumpLatestBtn.addEventListener("click", () => {
+  state.userScrolledUp = false;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  jumpLatestBtn.hidden = true;
+});
+
+chatForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = chatInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (!text) return;
+  sendWs({ type: "chat", text });
+  chatInput.value = "";
+});
+
+renameOpenBtn.addEventListener("click", () => {
+  renameError.hidden = true;
+  renameInput.value = state.selfName;
+  renameForm.hidden = false;
+  renameInput.focus();
+  renameInput.select();
+});
+
+renameCancelBtn.addEventListener("click", () => {
+  renameForm.hidden = true;
+  renameError.hidden = true;
+});
+
+renameForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const cleaned = validateDisplayName(renameInput.value);
+  if (!cleaned) {
+    renameError.textContent = "Display name must be 1–24 characters (no control chars).";
+    renameError.hidden = false;
+    return;
+  }
+  renameError.hidden = true;
+  renameForm.hidden = true;
+  sendWs({ type: "rename", name: cleaned });
+});
+
+renameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    renameForm.hidden = true;
+    renameError.hidden = true;
+  }
+});
+
+// --- Host Add / Browse Movie Flow ---
+
+let browserPaths = { parentDir: null, homeDir: null, videosDir: null };
+
+function hostAuthQuery() {
+  const params = new URLSearchParams();
+  if (initialRoomToken) params.set("token", initialRoomToken);
+  if (initialHostToken) params.set("host", initialHostToken);
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const gb = bytes / (1024 ** 3);
+  if (gb >= 1) return `${gb.toFixed(2)} GiB`;
+  const mb = bytes / (1024 ** 2);
+  return `${mb.toFixed(0)} MiB`;
+}
+
+async function openNativeMoviePicker() {
+  if (!state.isHost) return;
+  addMovieBtn.disabled = true;
+  changeMovieBtn.disabled = true;
+  showToast("Opening file picker…", 4000);
+  try {
+    const resp = await fetch(`/api/host/pick-movie${hostAuthQuery()}`, {
+      method: "POST",
+      credentials: "same-origin",
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.error || "Could not open native picker");
+    }
+    if (data.cancelled) {
+      showToast("File selection cancelled.");
+      return;
+    }
+    fileBrowserModal.hidden = true;
+    showToast(`Loaded ${data.media_info.filename}`);
+  } catch (err) {
+    showToast(`Native picker unavailable (${err.message}); opening folder browser.`, 4000);
+    await loadFolderBrowser();
+  } finally {
+    addMovieBtn.disabled = false;
+    changeMovieBtn.disabled = false;
+  }
+}
+
+async function loadFolderBrowser(dirPath = null) {
+  if (!state.isHost) return;
+  fileBrowserModal.hidden = false;
+  browserError.hidden = true;
+  browserList.replaceChildren();
+  const loadingRow = document.createElement("div");
+  loadingRow.className = "browser-entry";
+  loadingRow.textContent = "Loading files…";
+  browserList.appendChild(loadingRow);
+
+  const params = new URLSearchParams();
+  if (initialRoomToken) params.set("token", initialRoomToken);
+  if (initialHostToken) params.set("host", initialHostToken);
+  if (dirPath) params.set("path", dirPath);
+
+  try {
+    const resp = await fetch(`/api/host/browse?${params.toString()}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Failed to list directory");
+
+    browserPaths = {
+      parentDir: data.parent_dir,
+      homeDir: data.home_dir,
+      videosDir: data.videos_dir,
+    };
+    browserCurrentDir.textContent = data.current_dir;
+    browserUpBtn.disabled = !data.parent_dir;
+
+    browserList.replaceChildren();
+    if (!data.entries || data.entries.length === 0) {
+      const emptyRow = document.createElement("div");
+      emptyRow.className = "browser-entry";
+      emptyRow.textContent = "No video files or folders here.";
+      browserList.appendChild(emptyRow);
+      return;
+    }
+
+    for (const entry of data.entries) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "browser-entry";
+
+      const left = document.createElement("div");
+      left.className = "browser-entry-left";
+      left.appendChild(createIcon(entry.kind === "dir" ? "folder" : "film", 15));
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "browser-entry-name";
+      nameSpan.textContent = entry.name;
+      left.appendChild(nameSpan);
+
+      const meta = document.createElement("span");
+      meta.className = "browser-entry-meta mono";
+      meta.textContent = entry.kind === "dir" ? "DIR" : formatBytes(entry.size_bytes);
+
+      btn.appendChild(left);
+      btn.appendChild(meta);
+
+      btn.addEventListener("click", () => {
+        if (entry.kind === "dir") {
+          loadFolderBrowser(entry.path);
+        } else {
+          selectMovieFromBrowser(entry.path, entry.name);
+        }
+      });
+      browserList.appendChild(btn);
+    }
+  } catch (err) {
+    browserList.replaceChildren();
+    browserError.textContent = err.message;
+    browserError.hidden = false;
+  }
+}
+
+async function selectMovieFromBrowser(filePath, fileName) {
+  fileBrowserModal.hidden = true;
+  showToast(`Loading ${fileName}…`, 4000);
+  try {
+    const resp = await fetch(`/api/host/select-movie${hostAuthQuery()}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: filePath }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Failed to load movie");
+    showToast(`Loaded ${data.media_info.filename}`);
+  } catch (err) {
+    showToast(`Error loading movie: ${err.message}`, 4500);
+  }
+}
+
+addMovieBtn.addEventListener("click", openNativeMoviePicker);
+changeMovieBtn.addEventListener("click", openNativeMoviePicker);
+browseFilesBtn.addEventListener("click", () => loadFolderBrowser());
+browserNativeBtn.addEventListener("click", openNativeMoviePicker);
+browserCloseBtn.addEventListener("click", () => {
+  fileBrowserModal.hidden = true;
+});
+browserUpBtn.addEventListener("click", () => {
+  if (browserPaths.parentDir) loadFolderBrowser(browserPaths.parentDir);
+});
+browserVideosBtn.addEventListener("click", () => {
+  if (browserPaths.videosDir) loadFolderBrowser(browserPaths.videosDir);
+});
+browserHomeBtn.addEventListener("click", () => {
+  if (browserPaths.homeDir) loadFolderBrowser(browserPaths.homeDir);
+});
+fileBrowserModal.addEventListener("click", (e) => {
+  if (e.target === fileBrowserModal) fileBrowserModal.hidden = true;
+});
+
+// Join Gate Initialization
+const savedName = localStorage.getItem(STORAGE_NAME_KEY);
+if (savedName) {
+  joinNameInput.value = savedName;
+} else if (initialHostToken) {
+  joinNameInput.value = "Host";
+}
+joinNameInput.focus();
+
+joinForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const cleaned = validateDisplayName(joinNameInput.value);
+  if (!cleaned) {
+    joinError.textContent = "Enter a valid display name (1–24 characters, no control chars).";
+    joinError.hidden = false;
+    joinNameInput.focus();
+    return;
+  }
+  joinError.hidden = true;
+  joinSubmitBtn.disabled = true;
+  connectWebSocket(cleaned);
+});
+
+// Keyboard Shortcuts (disabled inside inputs/textarea/select/contentEditable and when join gate is visible)
+function isTypingElement(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!joinGate.hidden || !state.joined) return;
+  if (isTypingElement(document.activeElement)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+  switch (e.key) {
+    case " ":
+      e.preventDefault();
+      togglePlayPause();
+      break;
+    case "ArrowLeft":
+      e.preventDefault();
+      seekBy(-5);
+      break;
+    case "ArrowRight":
+      e.preventDefault();
+      seekBy(5);
+      break;
+    case "m":
+    case "M":
+      e.preventDefault();
+      videoEl.muted = !videoEl.muted;
+      updateMuteIcon();
+      break;
+    case "f":
+    case "F":
+      e.preventDefault();
+      toggleFullscreen();
+      break;
+    case "c":
+    case "C":
+      e.preventDefault();
+      toggleChatSidebar();
+      break;
+  }
+});

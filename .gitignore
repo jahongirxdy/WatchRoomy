@@ -1,0 +1,19 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# WatchRoomy runtime cache (remuxed MP4s and extracted/uploaded VTTs)
+.watchroomy_cache/
+
+# Logs, OS metadata, and local secrets
+*.log
+.DS_Store
+Thumbs.db
+.env
+
+# Packaging build artifacts
+build/
+dist/

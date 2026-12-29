@@ -227,6 +227,14 @@ def main(argv: list[str] | None = None) -> int:
         original_runtime,
         flags=re.M,
     )
+    ci_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if ci_repo and "/" in ci_repo:
+        updated_runtime = re.sub(
+            r'^(GITHUB_REPO\s*=\s*)"[^"]+"',
+            rf'\1"{ci_repo}"',
+            updated_runtime,
+            flags=re.M,
+        )
 
     RELEASE_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()

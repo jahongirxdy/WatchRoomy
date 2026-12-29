@@ -8,6 +8,13 @@ from pathlib import Path
 
 APP_NAME = "WatchRoomy"
 APP_VERSION = "1.0.0"
+GITHUB_REPO = "jahongirxdy/WatchRoomy"
+
+
+def get_github_repo() -> str:
+    """Return the GitHub owner/repo slug used for release update checks."""
+    override = os.environ.get("WATCHROOMY_GITHUB_REPO", "").strip()
+    return override or GITHUB_REPO
 
 
 def is_frozen() -> bool:

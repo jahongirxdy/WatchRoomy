@@ -29,6 +29,7 @@ from app.media import (
 from app.room import RoomManager
 from app.runtime import APP_VERSION, bundle_root, default_cache_dir
 from app.subtitles import MAX_SUBTITLE_BYTES, SubtitleError, SubtitleManager
+from app.updater import get_cached_update_status
 
 logging.basicConfig(
     level=logging.INFO,
@@ -87,12 +88,24 @@ def create_app(
     async def lifespan(_app: FastAPI):
         sync_task = asyncio.create_task(room_manager.sync_pulse_loop())
         keepalive_task = asyncio.create_task(room_manager.keepalive_loop())
+
+        async def _check_updates_on_boot() -> None:
+            status = await asyncio.to_thread(get_cached_update_status)
+            if status.update_available and status.latest_version:
+                print(
+                    f"[update] WatchRoomy v{status.latest_version} is available "
+                    f"(current: v{status.current_version}) -> {status.release_url}",
+                    flush=True,
+                )
+
+        update_task = asyncio.create_task(_check_updates_on_boot())
         try:
             yield
         finally:
             sync_task.cancel()
             keepalive_task.cancel()
-            await asyncio.gather(sync_task, keepalive_task, return_exceptions=True)
+            update_task.cancel()
+            await asyncio.gather(sync_task, keepalive_task, update_task, return_exceptions=True)
 
     app = FastAPI(title="WatchRoomy", docs_url=None, redoc_url=None, lifespan=lifespan)
 
@@ -237,6 +250,13 @@ def create_app(
         config.original_media_info = original_info
         await room_manager.set_movie(active_info)
         return active_info
+
+    @app.get("/api/host/update-check")
+    async def host_update_check(request: Request, refresh: bool = False) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        status = await asyncio.to_thread(get_cached_update_status, force_refresh=refresh)
+        return JSONResponse(status_code=200, content=status.to_public_dict())
 
     @app.get("/api/host/browse")
     async def host_browse(request: Request, path: str | None = None) -> JSONResponse:

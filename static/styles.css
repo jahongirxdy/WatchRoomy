@@ -181,6 +181,18 @@ body {
   background: var(--cinema-red-soft);
 }
 
+.pill-update {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.12);
+  text-decoration: none;
+}
+
+.pill-update:hover {
+  border-color: rgba(52, 211, 153, 0.72);
+  background: rgba(52, 211, 153, 0.2);
+}
+
 /* Join Gate */
 #join-gate {
   position: absolute;
@@ -593,7 +605,14 @@ body {
 }
 
 .guide-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 10px;
+}
+
+.guide-actions a.btn {
+  text-decoration: none;
 }
 
 .media-warnings {

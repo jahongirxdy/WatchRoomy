@@ -25,6 +25,7 @@ hiddenimports = [
     "app.runtime",
     "app.shortcuts",
     "app.subtitles",
+    "app.updater",
 ]
 
 try:

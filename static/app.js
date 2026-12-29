@@ -70,11 +70,17 @@ const usersList = document.getElementById("users-list");
 const hostLockBtn = document.getElementById("host-lock-btn");
 const hostLockLabel = document.getElementById("host-lock-label");
 const lockStatusBadge = document.getElementById("lock-status-badge");
+const updatePill = document.getElementById("update-pill");
+const updatePillLabel = document.getElementById("update-pill-label");
 const resyncBtn = document.getElementById("resync-btn");
 const statusGuideBtn = document.getElementById("status-guide-btn");
 const statusGuidePopover = document.getElementById("status-guide-popover");
 const statusChecksBody = document.getElementById("status-checks-body");
 const reloadStreamBtn = document.getElementById("reload-stream-btn");
+const checkUpdatesBtn = document.getElementById("check-updates-btn");
+const checkUpdatesLabel = document.getElementById("check-updates-label");
+const statusUpdateLink = document.getElementById("status-update-link");
+const statusUpdateLinkLabel = document.getElementById("status-update-link-label");
 const copyInviteBtn = document.getElementById("copy-invite-btn");
 const copyInviteLabel = document.getElementById("copy-invite-label");
 const chatToggleBtn = document.getElementById("chat-toggle-btn");
@@ -174,6 +180,7 @@ const state = {
     host_locked: false,
   },
   mediaInfo: null,
+  updateInfo: null,
   users: [],
   subtitles: [],
   subState: { active_id: null, offset_sec: 0 },
@@ -334,7 +341,55 @@ function renderStatusCheck() {
   if (!codecStatus.ok) {
     lines.push(`Detail:         ${codecStatus.summary.replace("Browser decode check: ", "")}`);
   }
+  if (state.isHost && state.updateInfo) {
+    const u = state.updateInfo;
+    if (u.update_available && u.latest_version) {
+      lines.push(`App Version:    v${u.current_version} (v${u.latest_version} available)`);
+    } else if (u.checked) {
+      lines.push(`App Version:    v${u.current_version} (Up to date)`);
+    } else {
+      lines.push(`App Version:    v${u.current_version}${u.error ? ` (${u.error})` : ""}`);
+    }
+  }
   statusChecksBody.textContent = lines.join("\n");
+}
+
+function applyUpdateStatus(info) {
+  state.updateInfo = info;
+  const showUpdate = Boolean(state.isHost && info && info.update_available && info.latest_version);
+  if (showUpdate) {
+    const verLabel = `v${info.latest_version}`;
+    updatePill.href = info.release_url;
+    updatePillLabel.textContent = `Update ${verLabel}`;
+    updatePill.title = `WatchRoomy ${verLabel} is available — click to open GitHub Releases`;
+    updatePill.hidden = false;
+
+    statusUpdateLink.href = info.release_url;
+    statusUpdateLinkLabel.textContent = `Download ${verLabel}`;
+    statusUpdateLink.hidden = false;
+  } else {
+    updatePill.hidden = true;
+    statusUpdateLink.hidden = true;
+  }
+  renderStatusCheck();
+}
+
+async function checkForUpdates(forceRefresh = false) {
+  if (!state.isHost) return null;
+  const params = new URLSearchParams();
+  if (initialRoomToken) params.set("token", initialRoomToken);
+  if (initialHostToken) params.set("host", initialHostToken);
+  if (forceRefresh) params.set("refresh", "1");
+  const qs = params.toString();
+  try {
+    const resp = await fetch(`/api/host/update-check${qs ? `?${qs}` : ""}`);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    applyUpdateStatus(data);
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 function updateMediaInfoUi(info) {
@@ -881,6 +936,12 @@ function connectWebSocket(displayName) {
         state.selfName = msg.name;
         state.isHost = Boolean(msg.is_host);
         if (msg.invite_token) state.inviteToken = msg.invite_token;
+        checkUpdatesBtn.hidden = !state.isHost;
+        if (state.isHost) {
+          checkForUpdates(false);
+        } else {
+          applyUpdateStatus(null);
+        }
 
         localStorage.setItem(STORAGE_NAME_KEY, msg.name);
         selfNameDisplay.textContent = msg.name;
@@ -1248,6 +1309,24 @@ errorRemuxBtn.addEventListener("click", () => triggerHostRemux(errorRemuxBtn));
 reloadStreamBtn.addEventListener("click", () => {
   closeAllPopovers();
   reloadVideoStream();
+});
+
+checkUpdatesBtn.addEventListener("click", async () => {
+  if (!state.isHost) return;
+  checkUpdatesBtn.disabled = true;
+  checkUpdatesLabel.textContent = "Checking...";
+  const data = await checkForUpdates(true);
+  if (data && data.update_available && data.latest_version) {
+    checkUpdatesLabel.textContent = `Update v${data.latest_version} available`;
+  } else if (data && data.checked) {
+    checkUpdatesLabel.textContent = `Up to date (v${data.current_version})`;
+  } else {
+    checkUpdatesLabel.textContent = "Check failed — try again";
+  }
+  checkUpdatesBtn.disabled = false;
+  setTimeout(() => {
+    checkUpdatesLabel.textContent = "Check for Updates";
+  }, 4000);
 });
 
 videoEl.addEventListener("canplay", () => {

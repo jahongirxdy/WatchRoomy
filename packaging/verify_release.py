@@ -7,6 +7,7 @@ import ctypes
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import stat
@@ -45,16 +46,32 @@ def _packaged_binary() -> Path:
     return DIST_DIR / "WatchRoomy" / "WatchRoomy"
 
 
+def _expected_version() -> str:
+    env_ver = os.environ.get("WATCHROOMY_VERSION", "").lstrip("v").strip()
+    if env_ver:
+        return env_ver
+    runtime_py = PROJECT_ROOT / "app" / "runtime.py"
+    match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', runtime_py.read_text(encoding="utf-8"), re.M)
+    return match.group(1) if match else ""
+
+
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     if sys.platform == "win32":
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        handle = kernel32.OpenProcess(0x1000, False, pid)
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        kernel32.GetExitCodeProcess.restype = ctypes.c_int
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+
+        handle = kernel32.OpenProcess(0x1000, 0, pid)
         if not handle:
             return False
         try:
-            exit_code = ctypes.c_ulong()
+            exit_code = ctypes.c_uint32()
             if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
                 return exit_code.value == 259
             return False
@@ -204,6 +221,17 @@ def main() -> int:
                 assert proc.wait(timeout=10) == 0, "macOS detached launcher did not exit 0"
 
             assert (cache_dir / "watchroomy.log").is_file(), "watchroomy.log was not created"
+
+            expected_ver = _expected_version()
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{TEST_PORT}/api/host/status?token={room_token}&host={host_token}",
+                timeout=3,
+            ) as resp:
+                assert resp.status == 200
+                status_payload = json.loads(resp.read().decode("utf-8"))
+                assert status_payload.get("app") == "WatchRoomy"
+                if expected_ver:
+                    assert status_payload.get("version") == expected_ver, status_payload
 
             # Verify /api/host/logs and guest 403 isolation
             guest_req = urllib.request.Request(

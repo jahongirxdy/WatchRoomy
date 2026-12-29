@@ -443,11 +443,18 @@ def _pid_is_alive(pid: int) -> bool:
     if sys.platform == "win32":
         try:
             kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-            handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+            kernel32.GetExitCodeProcess.restype = ctypes.c_int
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = ctypes.c_int
+
+            handle = kernel32.OpenProcess(0x1000, 0, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
             if not handle:
                 return False
             try:
-                exit_code = ctypes.c_ulong()
+                exit_code = ctypes.c_uint32()
                 if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
                     return exit_code.value == 259  # STILL_ACTIVE
                 return False

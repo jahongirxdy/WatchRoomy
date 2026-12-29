@@ -759,6 +759,10 @@ def _print_media_summary(info: MediaInfo) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args = parse_args(argv)
 
     cache_dir = (

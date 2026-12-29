@@ -33,7 +33,7 @@ from app.media import (
     verify_media_tools,
 )
 from app.room import RoomManager
-from app.runtime import APP_VERSION, bundle_root, default_cache_dir
+from app.runtime import APP_VERSION, bundle_root, default_cache_dir, stream_is_interactive_tty
 from app.subtitles import MAX_SUBTITLE_BYTES, SubtitleError, SubtitleManager
 from app.updater import get_cached_update_status
 from app.youtube import (
@@ -773,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     console_buffer = ConsoleBuffer()
-    if not (sys.stdout and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
+    if not stream_is_interactive_tty(sys.stdout):
         console_buffer.seed_from_launcher_log(cache_dir / "watchroomy.log")
     console_buffer.install_capture()
 

@@ -11,7 +11,15 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from app.runtime import APP_NAME, APP_VERSION, bundle_root, default_cache_dir, hidden_subprocess_kwargs, is_frozen
+from app.runtime import (
+    APP_NAME,
+    APP_VERSION,
+    bundle_root,
+    default_cache_dir,
+    hidden_subprocess_kwargs,
+    is_frozen,
+    stream_is_interactive_tty,
+)
 
 APP_COMMENT = "Watch local movies together in your browser"
 BUNDLE_ID = "io.github.watchroomy.app"
@@ -456,7 +464,7 @@ def maybe_setup_shortcuts(
         return
 
     if is_interactive is None:
-        is_interactive = bool(sys.stdin and sys.stdin.isatty())
+        is_interactive = stream_is_interactive_tty(sys.stdin)
     if not is_interactive:
         return
 

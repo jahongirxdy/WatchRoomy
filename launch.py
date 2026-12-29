@@ -20,7 +20,14 @@ import webbrowser
 from pathlib import Path
 from typing import TextIO
 
-from app.runtime import bundle_root, default_cache_dir, exec_root, hidden_subprocess_kwargs, is_frozen
+from app.runtime import (
+    bundle_root,
+    default_cache_dir,
+    exec_root,
+    hidden_subprocess_kwargs,
+    is_frozen,
+    stream_is_interactive_tty,
+)
 from app.shortcuts import maybe_setup_shortcuts
 
 ROOT_DIR = exec_root()
@@ -33,9 +40,7 @@ BACKGROUND_IDLE_SHUTDOWN_SEC = 120
 
 def _is_interactive_session() -> bool:
     """Return True when stdin or stdout is attached to an interactive terminal."""
-    stdin_tty = bool(sys.stdin and hasattr(sys.stdin, "isatty") and sys.stdin.isatty())
-    stdout_tty = bool(sys.stdout and hasattr(sys.stdout, "isatty") and sys.stdout.isatty())
-    return stdin_tty or stdout_tty
+    return stream_is_interactive_tty(sys.stdin) or stream_is_interactive_tty(sys.stdout)
 
 
 def _launcher_cache_dir() -> Path:
@@ -817,8 +822,7 @@ def main(argv: list[str] | None = None) -> int:
         and is_frozen()
         and sys.platform == "win32"
         and not args_list
-        and sys.stdin
-        and sys.stdin.isatty()
+        and stream_is_interactive_tty(sys.stdin)
     ):
         try:
             input("\nPress Enter to exit...")

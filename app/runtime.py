@@ -66,3 +66,33 @@ def hidden_subprocess_kwargs() -> dict[str, object]:
         if flag:
             return {"creationflags": flag}
     return {}
+
+
+def stream_is_interactive_tty(stream: object) -> bool:
+    """Return True only when stream is attached to a real interactive terminal (not Windows NUL)."""
+    if stream is None or not hasattr(stream, "isatty"):
+        return False
+    try:
+        if not stream.isatty():
+            return False
+    except (OSError, ValueError):
+        return False
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import msvcrt
+
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+            kernel32.GetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+            kernel32.GetConsoleMode.restype = ctypes.c_int
+            if not kernel32.GetConsoleWindow():
+                return False
+            handle = msvcrt.get_osfhandle(stream.fileno())
+            mode = ctypes.c_uint32()
+            return bool(kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
+        except Exception:
+            return False
+
+    return True

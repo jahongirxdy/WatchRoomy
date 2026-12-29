@@ -109,6 +109,17 @@ body {
   background: rgba(255, 255, 255, 0.05);
 }
 
+.btn-danger-ghost {
+  color: var(--warn-ink);
+  border-color: rgba(217, 56, 58, 0.35);
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  background: var(--cinema-red-soft);
+  border-color: rgba(217, 56, 58, 0.65);
+  color: #fecaca;
+}
+
 .btn-lg {
   padding: 10px 18px;
   font-size: 13px;
@@ -326,6 +337,110 @@ body {
   flex-direction: column;
   gap: 12px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+}
+
+.console-modal-card {
+  max-width: 780px;
+  max-height: 84vh;
+}
+
+.console-share-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-elevated);
+}
+
+.console-tunnel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.console-tunnel-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.console-badge {
+  font-size: 10px;
+  padding: 2px 7px;
+}
+
+.console-badge.is-live {
+  color: var(--ok);
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.1);
+}
+
+.console-badge.is-starting {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.console-url-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.console-url-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.console-url-controls {
+  display: flex;
+  gap: 6px;
+}
+
+.console-url-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 5px 8px;
+  outline: none;
+}
+
+.console-log-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+}
+
+.console-log-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.console-log-view {
+  margin: 0;
+  padding: 10px 12px;
+  min-height: 190px;
+  max-height: 36vh;
+  overflow: auto;
+  background: #070709;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: #d4d4d8;
+  font-size: 11px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .browser-header {
@@ -1546,7 +1661,9 @@ body {
   #copy-invite-label,
   #change-movie-btn span:not(.icon-slot),
   #youtube-open-btn span:not(.icon-slot):not(.badge-count),
-  #chat-toggle-btn span:not(.icon-slot):not(.badge-count) {
+  #chat-toggle-btn span:not(.icon-slot):not(.badge-count),
+  #host-console-btn span:not(.icon-slot),
+  #quit-server-btn span:not(.icon-slot) {
     display: none;
   }
 

@@ -121,6 +121,8 @@ class RoomManager:
         }
 
         self.clients: dict[str, ConnectedClient] = {}
+        self.had_any_client: bool = False
+        self.last_client_empty_at: float | None = None
         self.chat_history: deque[dict[str, Any]] = deque(maxlen=MAX_CHAT_HISTORY)
         self.queue: list[dict[str, Any]] = []
         self._lock = asyncio.Lock()
@@ -205,6 +207,8 @@ class RoomManager:
         client_id = secrets.token_hex(6)
         client = ConnectedClient(client_id=client_id, websocket=websocket, is_host=is_host)
         self.clients[client_id] = client
+        self.had_any_client = True
+        self.last_client_empty_at = None
         return client
 
     async def disconnect_client(self, client_id: str) -> None:
@@ -214,6 +218,8 @@ class RoomManager:
 
         async with self._lock:
             client = self.clients.pop(client_id, None)
+            if not self.clients and self.had_any_client:
+                self.last_client_empty_at = time.monotonic()
             if client and client.joined and client.name:
                 was_buffering = client.is_buffering
                 leave_msg = self._make_chat_entry(
@@ -857,3 +863,18 @@ class RoomManager:
                     )
         except asyncio.CancelledError:
             return
+
+    async def notify_shutdown_and_close(self, message: str = "Host stopped the WatchRoomy server.") -> None:
+        """Notify all connected WebSocket clients of shutdown and close their sockets cleanly."""
+        targets = list(self.clients.values())
+        if not targets:
+            return
+
+        async def _close_one(client: ConnectedClient) -> None:
+            await self._send_safe(client, {"type": "server_shutdown", "message": message})
+            try:
+                await client.websocket.close(code=1000, reason="Server shutting down")
+            except Exception:
+                pass
+
+        await asyncio.gather(*(_close_one(c) for c in targets), return_exceptions=True)

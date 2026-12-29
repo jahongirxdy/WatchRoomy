@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
+import os
 import secrets
 import sys
 import time
@@ -12,12 +14,14 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import uvicorn
 from fastapi import FastAPI, File, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.console import ConsoleBuffer, TunnelManager
 from app.media import (
     MediaError,
     MediaInfo,
@@ -64,6 +68,8 @@ class AppConfig:
     host: str = "127.0.0.1"
     port: int = 8000
     host_locked: bool = False
+    idle_shutdown_sec: int = 0
+    auto_tunnel: bool = False
 
 
 def _const_eq(a: str | None, b: str) -> bool:
@@ -89,8 +95,19 @@ def create_app(
     config: AppConfig,
     subtitle_manager: SubtitleManager,
     room_manager: RoomManager,
+    request_shutdown: Callable[[], None] | None = None,
+    console_buffer: ConsoleBuffer | None = None,
+    tunnel_manager: TunnelManager | None = None,
 ) -> FastAPI:
+    active_console = console_buffer or ConsoleBuffer()
+    tunnel_target_host = "127.0.0.1" if config.host in {"127.0.0.1", "0.0.0.0", "::", "localhost"} else config.host
+    active_tunnel = tunnel_manager or TunnelManager(
+        port=config.port,
+        room_token=config.room_token,
+        host=tunnel_target_host,
+    )
     remux_lock = asyncio.Lock()
+    shutdown_started = False
     yt_rate_hits: dict[str, deque[float]] = defaultdict(deque)
     YT_RATE_WINDOW_SEC = 30.0
     YT_RATE_MAX_HITS = 15
@@ -125,14 +142,56 @@ def create_app(
                     flush=True,
                 )
 
+        async def _trigger_graceful_shutdown(message: str) -> None:
+            nonlocal shutdown_started
+            if shutdown_started:
+                return
+            shutdown_started = True
+            await room_manager.notify_shutdown_and_close(message)
+            if request_shutdown is not None:
+                request_shutdown()
+
+        async def _idle_shutdown_loop() -> None:
+            if config.idle_shutdown_sec <= 0:
+                return
+            poll_interval = min(5.0, max(0.5, config.idle_shutdown_sec / 2.0))
+            try:
+                while not shutdown_started:
+                    await asyncio.sleep(poll_interval)
+                    if room_manager.clients or not room_manager.had_any_client or remux_lock.locked():
+                        continue
+                    empty_since = room_manager.last_client_empty_at
+                    if empty_since is None:
+                        continue
+                    if (time.monotonic() - empty_since) >= config.idle_shutdown_sec:
+                        logger.info(
+                            "No active viewers for %ds; shutting down background server.",
+                            config.idle_shutdown_sec,
+                        )
+                        await _trigger_graceful_shutdown("WatchRoomy stopped after inactivity.")
+                        return
+            except asyncio.CancelledError:
+                return
+
         update_task = asyncio.create_task(_check_updates_on_boot())
+        idle_task = asyncio.create_task(_idle_shutdown_loop())
+        if config.auto_tunnel:
+            await asyncio.to_thread(active_tunnel.start)
         try:
             yield
         finally:
             sync_task.cancel()
             keepalive_task.cancel()
             update_task.cancel()
-            await asyncio.gather(sync_task, keepalive_task, update_task, return_exceptions=True)
+            idle_task.cancel()
+            await asyncio.gather(
+                sync_task,
+                keepalive_task,
+                update_task,
+                idle_task,
+                return_exceptions=True,
+            )
+            await asyncio.to_thread(active_tunnel.stop)
 
     app = FastAPI(title="WatchRoomy", docs_url=None, redoc_url=None, lifespan=lifespan)
 
@@ -315,6 +374,79 @@ def create_app(
         config.original_media_info = original_info
         await room_manager.set_movie(active_info)
         return active_info
+
+    @app.get("/api/host/status")
+    async def host_status(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "app": "WatchRoomy",
+                "version": APP_VERSION,
+                "port": config.port,
+                "clients": len(room_manager.clients),
+                "tunnel": active_tunnel.status_dict(),
+            },
+        )
+
+    @app.get("/api/host/logs")
+    async def host_logs(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        display_host = "127.0.0.1" if config.host in {"0.0.0.0", "::"} else config.host
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "lines": active_console.get_lines(),
+                "urls": {
+                    "local_guest_url": f"http://{display_host}:{config.port}/?token={config.room_token}",
+                    "local_host_url": f"http://{display_host}:{config.port}/?token={config.room_token}&host={config.host_token}",
+                },
+                "tunnel": active_tunnel.status_dict(),
+            },
+        )
+
+    @app.post("/api/host/logs/clear")
+    async def host_logs_clear(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        active_console.clear()
+        return JSONResponse(status_code=200, content={"ok": True})
+
+    @app.post("/api/host/tunnel/start")
+    async def host_tunnel_start(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        status = await asyncio.to_thread(active_tunnel.start)
+        return JSONResponse(status_code=200, content={"ok": True, "tunnel": status})
+
+    @app.post("/api/host/tunnel/stop")
+    async def host_tunnel_stop(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+        status = await asyncio.to_thread(active_tunnel.stop)
+        return JSONResponse(status_code=200, content={"ok": True, "tunnel": status})
+
+    @app.post("/api/host/shutdown")
+    async def host_shutdown(request: Request) -> JSONResponse:
+        if not _is_host_request(request, config.host_token):
+            return JSONResponse(status_code=403, content={"error": "Host authentication required."})
+
+        async def _delayed_shutdown() -> None:
+            nonlocal shutdown_started
+            if shutdown_started:
+                return
+            shutdown_started = True
+            await asyncio.sleep(0.05)
+            await room_manager.notify_shutdown_and_close("Host stopped the WatchRoomy server.")
+            if request_shutdown is not None:
+                request_shutdown()
+
+        asyncio.create_task(_delayed_shutdown())
+        return JSONResponse(status_code=200, content={"ok": True})
 
     @app.get("/api/host/update-check")
     async def host_update_check(request: Request, refresh: bool = False) -> JSONResponse:
@@ -581,11 +713,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--audio-track", type=int, default=0, help="0-based audio stream index to inspect/remux (default: 0)")
     parser.add_argument("--extract-subs", action="store_true", help="Extract embedded text subtitles to cache as .vtt")
     parser.add_argument("--host-locked", action="store_true", help="Start with playback controls locked to host")
+    parser.add_argument("--tunnel", action="store_true", help="Start a Cloudflare quick tunnel for remote sharing")
     parser.add_argument(
         "--cache-dir",
         type=str,
         default=None,
         help="Cache directory for remuxed MP4 and VTT tracks (default: .watchroomy_cache or OS user cache when packaged)",
+    )
+    parser.add_argument(
+        "--idle-shutdown-sec",
+        type=int,
+        default=0,
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--version", action="version", version=f"WatchRoomy {APP_VERSION}")
     return parser.parse_args(argv)
@@ -622,6 +761,18 @@ def _print_media_summary(info: MediaInfo) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
+    cache_dir = (
+        Path(args.cache_dir).expanduser().resolve()
+        if args.cache_dir
+        else default_cache_dir(PROJECT_ROOT)
+    )
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    console_buffer = ConsoleBuffer()
+    if not (sys.stdout and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
+        console_buffer.seed_from_launcher_log(cache_dir / "watchroomy.log")
+    console_buffer.install_capture()
+
     try:
         verify_media_tools()
     except MediaError as exc:
@@ -632,12 +783,6 @@ def main(argv: list[str] | None = None) -> int:
     original_info: MediaInfo | None = None
     active_info: MediaInfo | None = None
 
-    cache_dir = (
-        Path(args.cache_dir).expanduser().resolve()
-        if args.cache_dir
-        else default_cache_dir(PROJECT_ROOT)
-    )
-    cache_dir.mkdir(parents=True, exist_ok=True)
     subtitle_manager = SubtitleManager(cache_dir)
 
     if args.movie:
@@ -704,6 +849,8 @@ def main(argv: list[str] | None = None) -> int:
         host=args.host,
         port=args.port,
         host_locked=args.host_locked,
+        idle_shutdown_sec=max(0, int(args.idle_shutdown_sec)),
+        auto_tunnel=bool(args.tunnel),
     )
     room_manager = RoomManager(
         room_token=room_token,
@@ -711,7 +858,22 @@ def main(argv: list[str] | None = None) -> int:
         subtitle_manager=subtitle_manager,
         host_locked=args.host_locked,
     )
-    app = create_app(config, subtitle_manager, room_manager)
+    tunnel_target_host = "127.0.0.1" if args.host in {"127.0.0.1", "0.0.0.0", "::", "localhost"} else args.host
+    tunnel_manager = TunnelManager(port=args.port, room_token=room_token, host=tunnel_target_host)
+    server_holder: list[uvicorn.Server] = []
+
+    def request_shutdown() -> None:
+        if server_holder:
+            server_holder[0].should_exit = True
+
+    app = create_app(
+        config,
+        subtitle_manager,
+        room_manager,
+        request_shutdown=request_shutdown,
+        console_buffer=console_buffer,
+        tunnel_manager=tunnel_manager,
+    )
 
     display_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
     guest_url = f"http://{display_host}:{args.port}/?token={room_token}"
@@ -728,13 +890,27 @@ def main(argv: list[str] | None = None) -> int:
         print("  Controls:  SHARED (anyone can play/pause/seek; toggleable in UI)")
     print("=======================\n", flush=True)
 
-    uvicorn.run(
+    uv_config = uvicorn.Config(
         app,
         host=args.host,
         port=args.port,
         log_level="warning",
         ws_ping_interval=None,
     )
+    server = uvicorn.Server(uv_config)
+    server_holder.append(server)
+    try:
+        server.run()
+    finally:
+        for inst_name in (f"instance-{args.port}.json", "instance-default.json"):
+            inst_path = cache_dir / inst_name
+            try:
+                if inst_path.is_file():
+                    data = json.loads(inst_path.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and int(data.get("pid") or 0) == os.getpid():
+                        inst_path.unlink(missing_ok=True)
+            except (OSError, ValueError, TypeError):
+                pass
     return 0
 
 

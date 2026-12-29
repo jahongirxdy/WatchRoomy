@@ -18,6 +18,7 @@ from typing import AsyncIterator, Callable
 from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
 
+from app.runtime import hidden_subprocess_kwargs
 from app.subtitles import SubtitleError, SubtitleManager
 
 logger = logging.getLogger("watchroomy.media")
@@ -217,7 +218,7 @@ def inspect_media(movie_path: Path, *, is_remuxed: bool = False, audio_index: in
         "-show_streams",
         str(movie_path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, **hidden_subprocess_kwargs())
     if proc.returncode != 0:
         err_detail = (proc.stderr or "").strip()
         if "moov atom not found" in err_detail.lower():
@@ -414,7 +415,7 @@ def extract_embedded_subtitles(
             "webvtt",
             str(tmp_vtt),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, **hidden_subprocess_kwargs())
         if proc.returncode != 0 or not tmp_vtt.is_file():
             logger.warning(
                 "Failed to extract subtitle stream #%d (%s): %s",
@@ -481,7 +482,7 @@ def pick_movie_native_dialog(initial_dir: Path) -> Path | None:
             "--file-filter=Video files (*.mp4 *.mkv *.webm *.mov *.m4v *.avi) | *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.MP4 *.MKV *.WEBM *.MOV *.M4V *.AVI",
             "--file-filter=All files | *",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, **hidden_subprocess_kwargs())
         if proc.returncode == 0 and proc.stdout.strip():
             return Path(proc.stdout.strip()).expanduser().resolve()
         if proc.returncode == 1:
@@ -494,7 +495,7 @@ def pick_movie_native_dialog(initial_dir: Path) -> Path | None:
             "--title=Select Movie for WatchRoomy",
             f"--filename={start_arg}",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, **hidden_subprocess_kwargs())
         if proc.returncode == 0 and proc.stdout.strip():
             return Path(proc.stdout.strip()).expanduser().resolve()
         if proc.returncode == 1:
@@ -590,6 +591,7 @@ def remux_to_mp4(
         stderr=subprocess.PIPE,
         text=True,
         bufsize=1,
+        **hidden_subprocess_kwargs(),
     )
     last_printed_pct = -1
     try:

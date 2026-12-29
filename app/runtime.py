@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 APP_NAME = "WatchRoomy"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 GITHUB_REPO = "jahongirxdy/WatchRoomy"
 
 
@@ -56,3 +57,12 @@ def default_cache_dir(source_root: Path | None = None) -> Path:
     xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
     base = Path(xdg_cache).expanduser() if xdg_cache else (Path.home() / ".cache")
     return base / "watchroomy"
+
+
+def hidden_subprocess_kwargs() -> dict[str, object]:
+    """Return platform-specific subprocess kwargs to prevent flashing console windows on Windows."""
+    if sys.platform == "win32":
+        flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if flag:
+            return {"creationflags": flag}
+    return {}

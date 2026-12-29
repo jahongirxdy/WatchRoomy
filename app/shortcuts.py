@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from app.runtime import APP_NAME, APP_VERSION, bundle_root, default_cache_dir, is_frozen
+from app.runtime import APP_NAME, APP_VERSION, bundle_root, default_cache_dir, hidden_subprocess_kwargs, is_frozen
 
 APP_COMMENT = "Watch local movies together in your browser"
 BUNDLE_ID = "io.github.watchroomy.app"
@@ -169,9 +169,9 @@ def _install_linux_shortcuts(root_dir: Path) -> list[Path]:
             f"Exec={_desktop_exec_escape(exec_target)}",
             f"Path={root}",
             f"Icon={icon_value}",
-            "Terminal=true",
+            "Terminal=false",
             "Categories=AudioVideo;Video;Player;Network;",
-            "StartupNotify=true",
+            "StartupNotify=false",
             "",
         ]
     )
@@ -281,6 +281,7 @@ def _install_macos_shortcuts(root_dir: Path) -> list[Path]:
             f"  <key>CFBundleShortVersionString</key><string>{APP_VERSION}</string>",
             "  <key>CFBundleVersion</key><string>1</string>",
             "  <key>LSMinimumSystemVersion</key><string>11.0</string>",
+            "  <key>LSUIElement</key><true/>",
             "</dict>",
             "</plist>",
             "",
@@ -293,12 +294,27 @@ def _install_macos_shortcuts(root_dir: Path) -> list[Path]:
             "#!/usr/bin/env bash",
             "set -euo pipefail",
             f"ROOT_DIR={shlex.quote(str(root))}",
-            'exec osascript -e "on run argv" \\',
-            '  -e "tell application \\"Terminal\\"" \\',
-            '  -e "activate" \\',
-            '  -e "do script (\\"cd \\" & quoted form of (item 1 of argv) & \\" && ./start.command\\")" \\',
-            '  -e "end tell" \\',
-            '  -e "end run" "$ROOT_DIR"',
+            'export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"',
+            'cd "$ROOT_DIR"',
+            "",
+            'PY=""',
+            'if [[ -x "$ROOT_DIR/.venv/bin/python" ]]; then',
+            '  PY="$ROOT_DIR/.venv/bin/python"',
+            "else",
+            "  for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do",
+            '    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c "import sys, venv" >/dev/null 2>&1; then',
+            '      PY="$(command -v "$candidate")"',
+            "      break",
+            "    fi",
+            "  done",
+            "fi",
+            "",
+            'if [[ -n "$PY" ]]; then',
+            '  exec "$PY" "$ROOT_DIR/launch.py" "$@"',
+            "fi",
+            "",
+            "osascript -e 'display alert \"WatchRoomy — Python 3 Required\" message \"Python 3 was not found. Install Python 3 (e.g. via python.org or brew install python) and try again.\" as critical' >/dev/null 2>&1 || true",
+            "exit 1",
             "",
         ]
     )
@@ -325,7 +341,16 @@ def _install_macos_shortcuts(root_dir: Path) -> list[Path]:
 
 def _install_windows_shortcuts(root_dir: Path) -> list[Path]:
     root = root_dir.resolve()
-    target = Path(sys.executable).resolve() if is_frozen() else (root / "start.bat")
+    arguments = ""
+    if is_frozen():
+        target = Path(sys.executable).resolve()
+    else:
+        venv_pythonw = root / ".venv" / "Scripts" / "pythonw.exe"
+        if venv_pythonw.is_file():
+            target = venv_pythonw
+            arguments = "launch.py"
+        else:
+            target = root / "start.bat"
     icon_path = bundle_root() / "assets" / "watchroomy.ico"
 
     ps_script = "\n".join(
@@ -343,6 +368,7 @@ def _install_windows_shortcuts(root_dir: Path) -> list[Path]:
             "  if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }",
             "  $sc = $ws.CreateShortcut($lnkPath)",
             "  $sc.TargetPath = $env:WATCHROOMY_TARGET",
+            "  if ($env:WATCHROOMY_ARGS) { $sc.Arguments = $env:WATCHROOMY_ARGS }",
             "  $sc.WorkingDirectory = $env:WATCHROOMY_WORKDIR",
             "  if (Test-Path $env:WATCHROOMY_ICON) { $sc.IconLocation = ($env:WATCHROOMY_ICON + ',0') }",
             "  $sc.Description = $env:WATCHROOMY_DESC",
@@ -355,6 +381,7 @@ def _install_windows_shortcuts(root_dir: Path) -> list[Path]:
     env = os.environ.copy()
     env["WATCHROOMY_NAME"] = APP_NAME
     env["WATCHROOMY_TARGET"] = str(target)
+    env["WATCHROOMY_ARGS"] = arguments
     env["WATCHROOMY_WORKDIR"] = str(root)
     env["WATCHROOMY_ICON"] = str(icon_path)
     env["WATCHROOMY_DESC"] = APP_COMMENT
@@ -366,6 +393,7 @@ def _install_windows_shortcuts(root_dir: Path) -> list[Path]:
         text=True,
         env=env,
         check=True,
+        **hidden_subprocess_kwargs(),
     )
     return [Path(line.strip()) for line in res.stdout.splitlines() if line.strip()]
 

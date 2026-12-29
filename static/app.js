@@ -106,6 +106,24 @@ const copyInviteBtn = document.getElementById("copy-invite-btn");
 const copyInviteLabel = document.getElementById("copy-invite-label");
 const chatToggleBtn = document.getElementById("chat-toggle-btn");
 const chatUnread = document.getElementById("chat-unread");
+const hostConsoleBtn = document.getElementById("host-console-btn");
+const quitServerBtn = document.getElementById("quit-server-btn");
+
+const hostConsoleModal = document.getElementById("host-console-modal");
+const consoleCloseBtn = document.getElementById("console-close-btn");
+const tunnelStatusBadge = document.getElementById("tunnel-status-badge");
+const tunnelToggleBtn = document.getElementById("tunnel-toggle-btn");
+const tunnelError = document.getElementById("tunnel-error");
+const tunnelUrlRow = document.getElementById("tunnel-url-row");
+const tunnelGuestUrlInput = document.getElementById("tunnel-guest-url-input");
+const copyTunnelUrlBtn = document.getElementById("copy-tunnel-url-btn");
+const localGuestUrlInput = document.getElementById("local-guest-url-input");
+const copyLocalGuestBtn = document.getElementById("copy-local-guest-btn");
+const localHostUrlInput = document.getElementById("local-host-url-input");
+const copyLocalHostBtn = document.getElementById("copy-local-host-btn");
+const consoleRefreshBtn = document.getElementById("console-refresh-btn");
+const consoleClearBtn = document.getElementById("console-clear-btn");
+const hostConsoleLogs = document.getElementById("host-console-logs");
 
 const playerShell = document.getElementById("player-shell");
 const videoEl = document.getElementById("video-el");
@@ -209,6 +227,8 @@ const state = {
   ytSearchResults: [],
   ytPreviewItem: null,
   updateInfo: null,
+  tunnelGuestUrl: null,
+  consolePollTimer: null,
   users: [],
   subtitles: [],
   subState: { active_id: null, offset_sec: 0 },
@@ -1472,10 +1492,14 @@ function connectWebSocket(displayName) {
         state.isHost = Boolean(msg.is_host);
         if (msg.invite_token) state.inviteToken = msg.invite_token;
         checkUpdatesBtn.hidden = !state.isHost;
+        hostConsoleBtn.hidden = !state.isHost;
+        quitServerBtn.hidden = !state.isHost;
         if (state.isHost) {
           checkForUpdates(false);
+          refreshHostStatusAndTunnel();
         } else {
           applyUpdateStatus(null);
+          state.tunnelGuestUrl = null;
         }
 
         localStorage.setItem(STORAGE_NAME_KEY, msg.name);
@@ -1601,6 +1625,23 @@ function connectWebSocket(displayName) {
         } else {
           remuxProgressOverlay.hidden = true;
         }
+        break;
+      }
+
+      case "server_shutdown": {
+        state.intentionalClose = true;
+        if (state.reconnectTimer) {
+          clearTimeout(state.reconnectTimer);
+          state.reconnectTimer = null;
+        }
+        clearInterval(state.consolePollTimer);
+        state.consolePollTimer = null;
+        stopIntervals();
+        setConnectionStatus("offline");
+        mediaPause();
+        quitServerBtn.disabled = true;
+        tunnelToggleBtn.disabled = true;
+        showToast(msg.message || "WatchRoomy server stopped. You can close this tab.", 60000);
         break;
       }
 
@@ -1909,6 +1950,33 @@ reloadStreamBtn.addEventListener("click", () => {
   reloadVideoStream();
 });
 
+quitServerBtn.addEventListener("click", async () => {
+  if (!state.isHost) return;
+  if (!window.confirm("Stop the WatchRoomy server and close the room for all viewers?")) {
+    return;
+  }
+  quitServerBtn.disabled = true;
+  state.intentionalClose = true;
+  if (state.reconnectTimer) {
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+  }
+  try {
+    const res = await fetch(`/api/host/shutdown${hostAuthQuery()}`, { method: "POST" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    stopIntervals();
+    setConnectionStatus("offline");
+    mediaPause();
+    showToast("WatchRoomy server stopped. You can close this tab.", 60000);
+  } catch (err) {
+    state.intentionalClose = false;
+    quitServerBtn.disabled = false;
+    showToast(`Could not stop server: ${err.message || "unknown error"}`);
+  }
+});
+
 checkUpdatesBtn.addEventListener("click", async () => {
   if (!state.isHost) return;
   checkUpdatesBtn.disabled = true;
@@ -2129,19 +2197,158 @@ resyncBtn.addEventListener("click", () => {
 
 copyInviteBtn.addEventListener("click", async () => {
   const token = state.inviteToken || initialRoomToken;
-  const inviteUrl = token
+  const localInviteUrl = token
     ? `${window.location.origin}/?token=${encodeURIComponent(token)}`
     : `${window.location.origin}/`;
+  const inviteUrl = state.tunnelGuestUrl || localInviteUrl;
   try {
     await navigator.clipboard.writeText(inviteUrl);
-    copyInviteLabel.textContent = "Copied";
+    copyInviteLabel.textContent = state.tunnelGuestUrl ? "Copied Tunnel" : "Copied";
     setButtonIcon(copyInviteBtn, "check", 14);
     setTimeout(() => {
-      copyInviteLabel.textContent = "Copy Invite";
+      copyInviteLabel.textContent = "Invite";
       setButtonIcon(copyInviteBtn, "copy", 14);
     }, 1800);
   } catch {
     showToast(`Invite URL: ${inviteUrl}`, 5000);
+  }
+});
+
+function applyTunnelUi(tunnel) {
+  if (!tunnel) return;
+  state.tunnelGuestUrl = tunnel.active && tunnel.guest_url ? tunnel.guest_url : null;
+  tunnelStatusBadge.classList.remove("is-live", "is-starting");
+
+  if (tunnel.active && tunnel.guest_url) {
+    tunnelStatusBadge.textContent = "Live";
+    tunnelStatusBadge.classList.add("is-live");
+    tunnelToggleBtn.textContent = "Stop Tunnel";
+    tunnelToggleBtn.disabled = false;
+    tunnelUrlRow.hidden = false;
+    tunnelGuestUrlInput.value = tunnel.guest_url;
+  } else if (tunnel.starting) {
+    tunnelStatusBadge.textContent = "Starting…";
+    tunnelStatusBadge.classList.add("is-starting");
+    tunnelToggleBtn.textContent = "Stop Tunnel";
+    tunnelToggleBtn.disabled = false;
+    tunnelUrlRow.hidden = true;
+    if (hostConsoleModal.hidden && !state.intentionalClose) {
+      setTimeout(refreshHostStatusAndTunnel, 1500);
+    }
+  } else {
+    tunnelStatusBadge.textContent = "Off";
+    tunnelToggleBtn.textContent = "Start Public Tunnel";
+    tunnelToggleBtn.disabled = false;
+    tunnelUrlRow.hidden = true;
+    tunnelGuestUrlInput.value = "";
+  }
+
+  if (tunnel.error) {
+    tunnelError.textContent = tunnel.error;
+    tunnelError.hidden = false;
+  } else {
+    tunnelError.hidden = true;
+    tunnelError.textContent = "";
+  }
+}
+
+async function refreshHostStatusAndTunnel() {
+  if (!state.isHost) return;
+  try {
+    const resp = await fetch(`/api/host/status${hostAuthQuery()}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data && data.tunnel) {
+      applyTunnelUi(data.tunnel);
+    }
+  } catch {
+    // Ignore background probe errors
+  }
+}
+
+async function refreshHostConsole() {
+  if (!state.isHost) return;
+  try {
+    const resp = await fetch(`/api/host/logs${hostAuthQuery()}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.urls) {
+      localGuestUrlInput.value = data.urls.local_guest_url || "";
+      localHostUrlInput.value = data.urls.local_host_url || "";
+    }
+    if (data.tunnel) {
+      applyTunnelUi(data.tunnel);
+    }
+    const wasNearBottom =
+      hostConsoleLogs.scrollHeight - hostConsoleLogs.scrollTop - hostConsoleLogs.clientHeight < 36;
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    hostConsoleLogs.textContent = lines.length ? lines.join("\n") : "(No server logs yet.)";
+    if (wasNearBottom) {
+      hostConsoleLogs.scrollTop = hostConsoleLogs.scrollHeight;
+    }
+  } catch {
+    // Ignore transient poll errors
+  }
+}
+
+function openHostConsoleModal() {
+  if (!state.isHost) return;
+  closeAllPopovers();
+  hostConsoleModal.hidden = false;
+  refreshHostConsole();
+  clearInterval(state.consolePollTimer);
+  state.consolePollTimer = setInterval(refreshHostConsole, 1500);
+}
+
+function closeHostConsoleModal() {
+  hostConsoleModal.hidden = true;
+  clearInterval(state.consolePollTimer);
+  state.consolePollTimer = null;
+}
+
+async function copyFieldText(inputEl, btnEl) {
+  if (!inputEl.value) return;
+  try {
+    await navigator.clipboard.writeText(inputEl.value);
+    const prev = btnEl.textContent;
+    btnEl.textContent = "Copied";
+    setTimeout(() => {
+      btnEl.textContent = prev;
+    }, 1500);
+  } catch {
+    inputEl.select();
+    showToast(inputEl.value, 5000);
+  }
+}
+
+hostConsoleBtn.addEventListener("click", openHostConsoleModal);
+consoleCloseBtn.addEventListener("click", closeHostConsoleModal);
+hostConsoleModal.addEventListener("click", (e) => {
+  if (e.target === hostConsoleModal) closeHostConsoleModal();
+});
+consoleRefreshBtn.addEventListener("click", refreshHostConsole);
+consoleClearBtn.addEventListener("click", async () => {
+  if (!state.isHost) return;
+  await fetch(`/api/host/logs/clear${hostAuthQuery()}`, { method: "POST" });
+  refreshHostConsole();
+});
+copyTunnelUrlBtn.addEventListener("click", () => copyFieldText(tunnelGuestUrlInput, copyTunnelUrlBtn));
+copyLocalGuestBtn.addEventListener("click", () => copyFieldText(localGuestUrlInput, copyLocalGuestBtn));
+copyLocalHostBtn.addEventListener("click", () => copyFieldText(localHostUrlInput, copyLocalHostBtn));
+
+tunnelToggleBtn.addEventListener("click", async () => {
+  if (!state.isHost) return;
+  const stopping = tunnelToggleBtn.textContent.includes("Stop");
+  tunnelToggleBtn.disabled = true;
+  try {
+    const endpoint = stopping ? "/api/host/tunnel/stop" : "/api/host/tunnel/start";
+    const resp = await fetch(`${endpoint}${hostAuthQuery()}`, { method: "POST" });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.tunnel) applyTunnelUi(data.tunnel);
+    }
+  } finally {
+    refreshHostConsole();
   }
 });
 
@@ -2717,6 +2924,10 @@ function isTypingElement(el) {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !hostConsoleModal.hidden) {
+    closeHostConsoleModal();
+    return;
+  }
   if (e.key === "Escape" && !youtubeModal.hidden) {
     closeYouTubeModal();
     return;

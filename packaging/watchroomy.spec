@@ -10,7 +10,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
-APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.1.0").lstrip("v")
+APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.1.1").lstrip("v")
 
 hiddenimports = [
     *collect_submodules("uvicorn"),
@@ -19,6 +19,7 @@ hiddenimports = [
     "python_multipart",
     "multipart",
     "app",
+    "app.console",
     "app.main",
     "app.media",
     "app.room",
@@ -72,7 +73,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=(sys.platform != "win32"),
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -103,6 +104,7 @@ if sys.platform == "darwin":
             "CFBundleShortVersionString": APP_VERSION,
             "CFBundleVersion": APP_VERSION,
             "LSMinimumSystemVersion": "11.0",
+            "LSUIElement": True,
             "NSHighResolutionCapable": True,
         },
     )

@@ -101,48 +101,15 @@ def _package_windows(version: str, arch: str, skip_installer: bool) -> list[Path
     return artifacts
 
 
-def _wrap_macos_app_for_finder(app_bundle: Path) -> Path:
-    macos_dir = app_bundle / "Contents" / "MacOS"
-    main_exec = macos_dir / "WatchRoomy"
-    real_bin = macos_dir / "WatchRoomy-bin"
-    if real_bin.exists():
-        real_bin.unlink()
-    main_exec.rename(real_bin)
-
-    launcher = "\n".join(
-        [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
-            'MACOS_DIR="$(cd "$(dirname "$0")" && pwd)"',
-            'BIN="$MACOS_DIR/WatchRoomy-bin"',
-            "",
-            "# Run inline when already attached to a terminal or invoked with CLI arguments.",
-            "if [[ -t 1 || $# -gt 0 ]]; then",
-            '  exec "$BIN" "$@"',
-            "fi",
-            "",
-            "# Launched from Finder / Applications: open Terminal so URLs and Ctrl+C work interactively.",
-            "exec osascript -e 'on run argv' \\",
-            "  -e 'tell application \"Terminal\"' \\",
-            "  -e 'activate' \\",
-            "  -e 'do script (quoted form of (item 1 of argv))' \\",
-            "  -e 'end tell' \\",
-            "  -e 'end run' \"$BIN\"",
-            "",
-        ]
-    )
-    main_exec.write_text(launcher, encoding="utf-8")
-    main_exec.chmod(0o755)
-    real_bin.chmod(0o755)
-    return main_exec
-
-
 def _package_macos(version: str, arch: str) -> list[Path]:
     app_bundle = DIST_DIR / "WatchRoomy.app"
     if not app_bundle.is_dir():
         raise RuntimeError(f"Expected macOS bundle at {app_bundle}")
 
-    main_exec = _wrap_macos_app_for_finder(app_bundle)
+    main_exec = app_bundle / "Contents" / "MacOS" / "WatchRoomy"
+    if not main_exec.is_file():
+        raise RuntimeError(f"Expected macOS executable at {main_exec}")
+    main_exec.chmod(0o755)
     _smoke_test_binary(main_exec, version)
 
     _run(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)])

@@ -136,6 +136,14 @@ const ICON_PATHS = {
     '<polygon points="5,4 15,12 5,20" fill="currentColor" stroke="none"/>',
     '<line x1="19" y1="5" x2="19" y2="19"/>',
   ],
+  power: [
+    '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>',
+    '<line x1="12" y1="2" x2="12" y2="12"/>',
+  ],
+  terminal: [
+    '<polyline points="4 17 10 11 4 5"/>',
+    '<line x1="12" y1="19" x2="20" y2="19"/>',
+  ],
 };
 
 export function createIcon(name, size = 16, className = "") {

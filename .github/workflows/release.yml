@@ -64,6 +64,9 @@ jobs:
       - name: Build & package WatchRoomy
         run: python packaging/build.py --version "${{ steps.meta.outputs.version }}"
 
+      - name: Verify packaged WatchRoomy lifecycle
+        run: python packaging/verify_release.py
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

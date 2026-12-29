@@ -133,6 +133,67 @@
         </div>
       </div>
 
+      <!-- Host Server Console & Remote Sharing Modal -->
+      <div id="host-console-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="console-modal-title" hidden>
+        <div class="browser-card console-modal-card">
+          <div class="browser-header">
+            <div>
+              <div id="console-modal-title" class="popover-title">SERVER CONSOLE &amp; SHARING</div>
+              <div class="yt-modal-sub">Room URLs, Cloudflare Quick Tunnel, and live server output.</div>
+            </div>
+            <button id="console-close-btn" type="button" class="icon-btn" aria-label="Close server console">
+              <span class="icon-slot" data-icon="close" data-size="16"></span>
+            </button>
+          </div>
+
+          <div class="console-share-box">
+            <div class="console-tunnel-head">
+              <div class="console-tunnel-meta">
+                <span class="popover-title">CLOUDFLARE QUICK TUNNEL</span>
+                <span id="tunnel-status-badge" class="pill mono console-badge">Off</span>
+              </div>
+              <button id="tunnel-toggle-btn" type="button" class="btn btn-primary btn-xs">Start Public Tunnel</button>
+            </div>
+            <div id="tunnel-error" class="form-error" role="alert" hidden></div>
+            <div id="tunnel-url-row" class="console-url-row" hidden>
+              <span class="field-label">PUBLIC GUEST URL</span>
+              <div class="console-url-controls">
+                <input id="tunnel-guest-url-input" class="mono console-url-input" type="text" readonly />
+                <button id="copy-tunnel-url-btn" type="button" class="btn btn-ghost btn-xs">Copy</button>
+              </div>
+            </div>
+
+            <div class="console-url-grid">
+              <div class="console-url-row">
+                <span class="field-label">LOCAL GUEST URL</span>
+                <div class="console-url-controls">
+                  <input id="local-guest-url-input" class="mono console-url-input" type="text" readonly />
+                  <button id="copy-local-guest-btn" type="button" class="btn btn-ghost btn-xs">Copy</button>
+                </div>
+              </div>
+              <div class="console-url-row">
+                <span class="field-label">HOST URL (KEEP PRIVATE)</span>
+                <div class="console-url-controls">
+                  <input id="local-host-url-input" class="mono console-url-input" type="text" readonly />
+                  <button id="copy-local-host-btn" type="button" class="btn btn-ghost btn-xs">Copy</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="console-log-section">
+            <div class="yt-section-head">
+              <span class="popover-title">SERVER OUTPUT</span>
+              <div class="console-log-actions">
+                <button id="console-refresh-btn" type="button" class="btn btn-ghost btn-xs">Refresh</button>
+                <button id="console-clear-btn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+              </div>
+            </div>
+            <pre id="host-console-logs" class="console-log-view mono">Loading server logs...</pre>
+          </div>
+        </div>
+      </div>
+
       <!-- Top Minimal Bar -->
       <header id="top-bar">
         <div class="top-left">
@@ -267,6 +328,16 @@
             <span class="icon-slot" data-icon="chat"></span>
             <span>Chat</span>
             <span id="chat-unread" class="badge-count mono" hidden>0</span>
+          </button>
+
+          <button id="host-console-btn" type="button" class="btn btn-ghost btn-sm" title="View server logs, URLs &amp; Cloudflare tunnel" hidden>
+            <span class="icon-slot" data-icon="terminal"></span>
+            <span>Console</span>
+          </button>
+
+          <button id="quit-server-btn" type="button" class="btn btn-ghost btn-danger-ghost btn-sm" title="Stop WatchRoomy server" hidden>
+            <span class="icon-slot" data-icon="power"></span>
+            <span>Quit</span>
           </button>
         </div>
       </header>

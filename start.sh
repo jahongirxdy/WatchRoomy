@@ -25,26 +25,43 @@ PYTHON_BIN="$(find_python || true)"
 if [[ -z "$PYTHON_BIN" ]]; then
   echo "[setup] Python 3 (with venv) not found. Attempting automatic install..."
   SUDO=""
-  if [[ "${EUID:-$(id -u)}" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
-    SUDO="sudo"
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+      SUDO="sudo"
+    elif command -v pkexec >/dev/null 2>&1; then
+      SUDO="pkexec"
+    elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      SUDO="sudo -n"
+    fi
   fi
-  if command -v pacman >/dev/null 2>&1; then
-    $SUDO pacman -S --needed --noconfirm python ffmpeg
-  elif command -v apt-get >/dev/null 2>&1; then
-    $SUDO apt-get update && $SUDO apt-get install -y python3 python3-venv python3-tk ffmpeg
-  elif command -v dnf >/dev/null 2>&1; then
-    $SUDO dnf install -y python3 python3-tkinter ffmpeg
-  elif command -v zypper >/dev/null 2>&1; then
-    $SUDO zypper install -y python3 ffmpeg
-  elif command -v brew >/dev/null 2>&1; then
-    brew install python ffmpeg
+  if [[ "${EUID:-$(id -u)}" -eq 0 || -n "$SUDO" ]]; then
+    if command -v pacman >/dev/null 2>&1; then
+      $SUDO pacman -S --needed --noconfirm python ffmpeg || true
+    elif command -v apt-get >/dev/null 2>&1; then
+      $SUDO apt-get update && $SUDO apt-get install -y python3 python3-venv python3-tk ffmpeg || true
+    elif command -v dnf >/dev/null 2>&1; then
+      $SUDO dnf install -y python3 python3-tkinter ffmpeg || true
+    elif command -v zypper >/dev/null 2>&1; then
+      $SUDO zypper install -y python3 ffmpeg || true
+    elif command -v brew >/dev/null 2>&1; then
+      brew install python ffmpeg || true
+    fi
   fi
   PYTHON_BIN="$(find_python || true)"
 fi
 
 if [[ -z "$PYTHON_BIN" ]]; then
-  echo "ERROR: Python 3 (with venv module) could not be installed automatically." >&2
-  echo "Install Python 3 and FFmpeg for your OS, then run ./start.sh again." >&2
+  ERR_MSG="Python 3 (with venv module) is required to run WatchRoomy. Install Python 3 and FFmpeg for your OS, then try again."
+  echo "ERROR: $ERR_MSG" >&2
+  if [[ ! -t 0 ]]; then
+    if command -v zenity >/dev/null 2>&1; then
+      zenity --error --title="WatchRoomy" --text="$ERR_MSG" --no-markup 2>/dev/null || true
+    elif command -v kdialog >/dev/null 2>&1; then
+      kdialog --error "$ERR_MSG" --title "WatchRoomy" 2>/dev/null || true
+    elif command -v notify-send >/dev/null 2>&1; then
+      notify-send -u critical "WatchRoomy" "$ERR_MSG" 2>/dev/null || true
+    fi
+  fi
   exit 1
 fi
 

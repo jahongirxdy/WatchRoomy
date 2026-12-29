@@ -24,7 +24,7 @@ if [[ -f "$APP_DIR/uninstall.sh" ]]; then
 fi
 
 ln -sfn "$APP_DIR/WatchRoomy" "$BIN_DIR/watchroomy"
-"$APP_DIR/WatchRoomy" --install-shortcut
+"$APP_DIR/WatchRoomy" --install-shortcut-only
 
 echo ""
 echo "WatchRoomy installed!"

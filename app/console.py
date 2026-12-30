@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -13,39 +11,10 @@ from collections import deque
 from pathlib import Path
 from typing import TextIO
 
-from app.runtime import bundle_root, exec_root, hidden_subprocess_kwargs
+from app.runtime import hidden_subprocess_kwargs
+from app.tunnel_tools import augment_tunnel_tool_paths, ensure_cloudflared, find_cloudflared
 
 TUNNEL_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-
-
-def augment_tunnel_tool_paths() -> None:
-    """Ensure common package-manager and user bin paths containing cloudflared are on PATH."""
-    extra_dirs: list[Path] = [exec_root(), bundle_root(), bundle_root() / "bin"]
-    if sys.platform == "darwin":
-        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path.home() / ".local" / "bin"])
-    elif sys.platform == "win32":
-        local_app = Path(os.environ.get("LOCALAPPDATA", ""))
-        prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-        prog_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        extra_dirs.extend(
-            [
-                local_app / "Microsoft" / "WinGet" / "Links",
-                prog_files / "cloudflared",
-                prog_x86 / "cloudflared",
-            ]
-        )
-        winget_pkgs = local_app / "Microsoft" / "WinGet" / "Packages"
-        if winget_pkgs.is_dir():
-            for match in winget_pkgs.glob("Cloudflare.cloudflared*"):
-                for exe in match.rglob("cloudflared.exe"):
-                    extra_dirs.append(exe.parent)
-    else:
-        extra_dirs.extend([Path.home() / ".local" / "bin", Path("/usr/local/bin"), Path("/snap/bin")])
-
-    current_parts = os.environ.get("PATH", "").split(os.pathsep)
-    additions = [str(d) for d in extra_dirs if d.is_dir() and str(d) not in current_parts]
-    if additions:
-        os.environ["PATH"] = os.pathsep.join(additions + current_parts)
 
 
 class _TeeStream:
@@ -199,36 +168,60 @@ class TunnelManager:
         self._stop_requested = False
 
     def _cloudflared_bin(self) -> str | None:
-        augment_tunnel_tool_paths()
-        return shutil.which("cloudflared")
+        return find_cloudflared()
 
     def status_dict(self) -> dict[str, object]:
         with self._lock:
-            guest_url = f"{self._public_url}/?token={self.room_token}" if self._public_url else None
-            return {
-                "active": self._active,
-                "starting": self._starting,
-                "url": self._public_url,
-                "guest_url": guest_url,
-                "error": self._error,
-                "cloudflared_available": bool(self._cloudflared_bin()),
-            }
+            return self.status_dict_unlocked()
+
+    def _missing_binary_hint(self) -> str:
+        if sys.platform == "win32":
+            return "Could not download cloudflared. Install via winget: winget install Cloudflare.cloudflared"
+        if sys.platform == "darwin":
+            return "Could not download cloudflared. Install via Homebrew: brew install cloudflared"
+        return "Could not download cloudflared. Install cloudflared or download from developers.cloudflare.com"
+
+    def _launch_proc_locked(self, binary: str) -> None:
+        print(f"[tunnel] Starting cloudflared quick tunnel -> http://{self.host}:{self.port} ...", flush=True)
+        try:
+            proc = subprocess.Popen(
+                [binary, "tunnel", "--url", f"http://{self.host}:{self.port}"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                **hidden_subprocess_kwargs(),
+            )
+        except OSError as exc:
+            self._starting = False
+            self._error = f"Could not start cloudflared: {exc}"
+            print(f"[tunnel] ERROR: {self._error}", file=sys.stderr, flush=True)
+            return
+
+        self._proc = proc
+        self._reader_thread = threading.Thread(
+            target=self._watch_proc,
+            args=(proc,),
+            daemon=True,
+        )
+        self._reader_thread.start()
+
+    def _download_and_launch(self) -> None:
+        binary = ensure_cloudflared(allow_download=True)
+        with self._lock:
+            if self._stop_requested or self._active or not self._starting:
+                return
+            if not binary:
+                self._starting = False
+                self._error = self._missing_binary_hint()
+                print(f"[tunnel] ERROR: {self._error}", file=sys.stderr, flush=True)
+                return
+            self._launch_proc_locked(binary)
 
     def start(self) -> dict[str, object]:
         with self._lock:
             if self._active or self._starting:
-                return self.status_dict_unlocked()
-
-            binary = self._cloudflared_bin()
-            if not binary:
-                if sys.platform == "win32":
-                    hint = "Install via winget: winget install Cloudflare.cloudflared"
-                elif sys.platform == "darwin":
-                    hint = "Install via Homebrew: brew install cloudflared"
-                else:
-                    hint = "Install cloudflared or download from developers.cloudflare.com"
-                self._error = f"cloudflared not found. {hint}"
-                print(f"[tunnel] ERROR: {self._error}", file=sys.stderr, flush=True)
                 return self.status_dict_unlocked()
 
             self._stop_requested = False
@@ -237,29 +230,12 @@ class TunnelManager:
             self._active = False
             self._starting = True
 
-            print(f"[tunnel] Starting cloudflared quick tunnel -> http://{self.host}:{self.port} ...", flush=True)
-            try:
-                proc = subprocess.Popen(
-                    [binary, "tunnel", "--url", f"http://{self.host}:{self.port}"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    bufsize=1,
-                    **hidden_subprocess_kwargs(),
-                )
-            except OSError as exc:
-                self._starting = False
-                self._error = f"Could not start cloudflared: {exc}"
-                print(f"[tunnel] ERROR: {self._error}", file=sys.stderr, flush=True)
+            binary = self._cloudflared_bin()
+            if binary:
+                self._launch_proc_locked(binary)
                 return self.status_dict_unlocked()
 
-            self._proc = proc
-            self._reader_thread = threading.Thread(
-                target=self._watch_proc,
-                args=(proc,),
-                daemon=True,
-            )
-            self._reader_thread.start()
+            threading.Thread(target=self._download_and_launch, daemon=True).start()
             return self.status_dict_unlocked()
 
     def status_dict_unlocked(self) -> dict[str, object]:

@@ -2311,7 +2311,7 @@ function applyHostUrls(urls) {
   localHostUrlInput.value = urls.local_host_url || "";
 }
 
-async function waitForPublicTunnelUrl(timeoutMs = 15000) {
+async function waitForPublicTunnelUrl(timeoutMs = 45000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline && !state.intentionalClose) {
     const data = await refreshHostStatusAndTunnel();
@@ -2389,7 +2389,7 @@ copyInviteBtn.addEventListener("click", async () => {
       }
     }
 
-    const { url, error } = await waitForPublicTunnelUrl(20000);
+    const { url, error } = await waitForPublicTunnelUrl(45000);
     if (url) {
       const copied = await copyTextToClipboard(url);
       if (copied) {

@@ -31,11 +31,12 @@ the launcher for your computer:
   * Linux:    Run  bash start.sh  in the folder (first time)
 
 What happens automatically on your first run:
-  - Packaged builds bundle Python and all Python libraries; source runs
-    create a local .venv automatically.
-  - WatchRoomy checks for FFmpeg (and cloudflared if you use --tunnel)
-    and attempts to install what's missing (using winget on Windows,
-    Homebrew on macOS, or your package manager on Linux).
+  - Packaged builds bundle Python, all Python libraries, and cloudflared
+    (for instant remote sharing); source runs create a local .venv and
+    download cloudflared automatically if needed.
+  - WatchRoomy checks for FFmpeg and attempts to install it if missing
+    (using winget on Windows, Homebrew on macOS, or your package manager
+    on Linux).
   - Source runs ask (Y/N) if you want a WatchRoomy shortcut with its icon
     on your Desktop and App Menu / Start Menu / Applications.
   - Once ready, WatchRoomy opens a new tab in your default web browser.
@@ -63,9 +64,9 @@ Step 2 — Choose your movie or YouTube video:
 Step 3 — Invite your friend:
   - Over the Internet (any Wi-Fi, mobile data, phone or laptop):
       Just click "Invite" at the top of the page! WatchRoomy starts a
-      Cloudflare Quick Tunnel automatically (when cloudflared is
-      installed) and copies your public https://...trycloudflare.com link.
-      (You can also manage it in "Console", or pass --tunnel / --no-tunnel.)
+      Cloudflare Quick Tunnel automatically and copies your public
+      https://...trycloudflare.com link.
+      (You can also manage it in "Console", or pass --no-tunnel.)
   - Same Wi-Fi only (direct LAN, no tunnel):
       Start with --host 0.0.0.0 --no-tunnel:
         * Windows: start.bat --host 0.0.0.0 --no-tunnel

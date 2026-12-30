@@ -880,7 +880,7 @@ def main(argv: list[str] | None = None) -> int:
         default_dir = browse_root
 
     augment_tunnel_tool_paths()
-    auto_tunnel = bool(args.tunnel) or (not bool(args.no_tunnel) and bool(shutil.which("cloudflared")))
+    auto_tunnel = bool(args.tunnel) or not bool(args.no_tunnel)
 
     config = AppConfig(
         movie_path=movie_path,

@@ -2,7 +2,7 @@
 ; Built from the repository via: iscc /DAppVersion=1.1.0 packaging\windows\watchroomy.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.0.0"
 #endif
 
 #define AppName "WatchRoomy"

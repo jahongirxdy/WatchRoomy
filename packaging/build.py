@@ -15,8 +15,14 @@ import zipfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from app.tunnel_tools import cloudflared_executable_name, download_cloudflared_binary
+
 DIST_DIR = PROJECT_ROOT / "dist"
 RELEASE_DIR = DIST_DIR / "release"
+BUNDLED_BIN_DIR = PROJECT_ROOT / "build" / "bundled_bin"
 SPEC_FILE = PROJECT_ROOT / "packaging" / "watchroomy.spec"
 ISS_FILE = PROJECT_ROOT / "packaging" / "windows" / "watchroomy.iss"
 
@@ -33,7 +39,38 @@ def _normalize_arch() -> str:
 def _read_default_version() -> str:
     runtime_py = PROJECT_ROOT / "app" / "runtime.py"
     match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', runtime_py.read_text(encoding="utf-8"), re.M)
-    return match.group(1) if match else "1.1.0"
+    return match.group(1) if match else "1.0.0"
+
+
+def _prepare_bundled_cloudflared() -> Path:
+    exe_name = cloudflared_executable_name()
+    BUNDLED_BIN_DIR.mkdir(parents=True, exist_ok=True)
+    for item in BUNDLED_BIN_DIR.iterdir():
+        if item.name != exe_name:
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+    target = BUNDLED_BIN_DIR / exe_name
+    if not target.is_file() or target.stat().st_size == 0:
+        print(f"[build] Downloading official {exe_name} for bundling...", flush=True)
+        download_cloudflared_binary(BUNDLED_BIN_DIR)
+    if sys.platform != "win32":
+        target.chmod(0o755)
+    print(f"[build] Bundling {exe_name} from {target}", flush=True)
+    return target
+
+
+def _verify_bundled_cloudflared_in_dist() -> None:
+    exe_name = cloudflared_executable_name()
+    search_root = (DIST_DIR / "WatchRoomy.app") if sys.platform == "darwin" else (DIST_DIR / "WatchRoomy")
+    matches = [p for p in search_root.rglob(exe_name) if p.is_file()]
+    if not matches:
+        raise RuntimeError(f"Expected bundled '{exe_name}' inside {search_root}, but none was found.")
+    if sys.platform != "win32":
+        for match in matches:
+            match.chmod(0o755)
+    print(f"[build] Verified bundled {exe_name} at {matches[0]}", flush=True)
 
 
 def _find_iscc() -> str | None:
@@ -183,9 +220,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Release version (e.g. 1.1.0 or v1.1.0)",
     )
     parser.add_argument("--skip-installer", action="store_true", help="Skip Inno Setup installer on Windows")
+    parser.add_argument(
+        "--skip-cloudflared-bundle",
+        action="store_true",
+        help="Do not download/bundle cloudflared into the packaged build",
+    )
     args = parser.parse_args(argv)
 
-    version = args.version.lstrip("v").strip() or "1.1.0"
+    version = args.version.lstrip("v").strip() or "1.0.0"
     arch = _normalize_arch()
 
     runtime_py = PROJECT_ROOT / "app" / "runtime.py"
@@ -213,10 +255,16 @@ def main(argv: list[str] | None = None) -> int:
         if updated_runtime != original_runtime:
             runtime_py.write_text(updated_runtime, encoding="utf-8")
 
+        if not args.skip_cloudflared_bundle:
+            _prepare_bundled_cloudflared()
+
         _run(
             [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", str(SPEC_FILE)],
             env=env,
         )
+
+        if not args.skip_cloudflared_bundle:
+            _verify_bundled_cloudflared_in_dist()
 
         if sys.platform == "win32":
             artifacts = _package_windows(version, arch, skip_installer=args.skip_installer)

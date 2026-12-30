@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "WatchRoomy"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.0.0"
 GITHUB_REPO = "jahongirxdy/WatchRoomy"
 
 

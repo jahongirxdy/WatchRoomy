@@ -10,7 +10,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
-APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.1.1").lstrip("v")
+APP_VERSION = os.environ.get("WATCHROOMY_VERSION", "1.0.0").lstrip("v")
 
 hiddenimports = [
     *collect_submodules("uvicorn"),
@@ -26,6 +26,7 @@ hiddenimports = [
     "app.runtime",
     "app.shortcuts",
     "app.subtitles",
+    "app.tunnel_tools",
     "app.updater",
     "app.youtube",
 ]
@@ -42,6 +43,13 @@ datas = [
     (str(PROJECT_ROOT / "assets"), "assets"),
 ]
 
+binaries: list[tuple[str, str]] = []
+bundled_bin_dir = PROJECT_ROOT / "build" / "bundled_bin"
+for bin_name in ("cloudflared", "cloudflared.exe"):
+    candidate = bundled_bin_dir / bin_name
+    if candidate.is_file():
+        binaries.append((str(candidate), "bin"))
+
 icon_path: str | None = None
 if sys.platform == "win32":
     icon_path = str(PROJECT_ROOT / "assets" / "watchroomy.ico")
@@ -51,7 +59,7 @@ elif sys.platform == "darwin":
 a = Analysis(
     [str(PROJECT_ROOT / "launch.py")],
     pathex=[str(PROJECT_ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

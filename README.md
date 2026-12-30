@@ -44,7 +44,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/Wa
 | **macOS (Apple Silicon)** | `WatchRoomy-<version>-macos-arm64.dmg` | Open the `.dmg` and drag `WatchRoomy.app` into **Applications**. |
 | **Linux (x86_64)** | `WatchRoomy-<version>-linux-x86_64.tar.gz` | Extract and run `./install.sh` (installs to `~/.local/share/WatchRoomy` + app menu entry + `~/.local/bin/watchroomy`), or run `./WatchRoomy` directly. |
 
-> **Note:** On first run, WatchRoomy checks for `ffmpeg` (and `cloudflared` when `--tunnel` is used) and automatically attempts to install them via your OS package manager (`winget`, `brew`, `pacman`, `apt`, `dnf`, or `zypper`) if missing.
+> **Note:** Packaged releases bundle `cloudflared` automatically on Windows, macOS, and Linux for instant remote sharing. On first run, WatchRoomy also checks for `ffmpeg` (and downloads `cloudflared` automatically when running from source if missing).
 
 <details>
 <summary><strong>Option B: Run from Source (Windows, macOS, Linux)</strong></summary>
@@ -73,7 +73,7 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 2. WatchRoomy starts the local server and opens your **Host URL** in your default browser.
 3. Click **Add Movie** (opens your OS native file picker, or **Browse Folder** to pick in-browser) and select a local video file.
    - If the container or audio needs browser compatibility (e.g., MKV or AC-3/DTS 5.1 audio), WatchRoomy extracts embedded text subtitles and runs a lossless video stream-copy remux automatically.
-4. Click **Invite** in the top bar—WatchRoomy auto-starts the **Cloudflare Quick Tunnel** (when `cloudflared` is installed) and copies a public `https://*.trycloudflare.com/?token=...` invite link that works for friends anywhere (laptop or phone).
+4. Click **Invite** in the top bar—WatchRoomy auto-starts the **Cloudflare Quick Tunnel** and copies a public `https://*.trycloudflare.com/?token=...` invite link that works for friends anywhere (laptop or phone).
 
 ### CLI Examples
 
@@ -99,7 +99,7 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 
 ### Option 1: Cloudflare Quick Tunnel (Auto-Enabled by Default)
 
-WatchRoomy automatically starts a Cloudflare Quick Tunnel on launch whenever `cloudflared` is available (use `--no-tunnel` to disable it, or `--tunnel` to require/auto-install `cloudflared`):
+WatchRoomy automatically bundles (in packaged builds) or downloads (when running from source) `cloudflared` and starts a Cloudflare Quick Tunnel on launch on Windows, macOS, and Linux (use `--no-tunnel` to disable it):
 
 ```bash
 ./start.sh --movie ~/Videos/movie.mp4 --tunnel

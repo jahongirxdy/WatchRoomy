@@ -29,6 +29,7 @@ from app.runtime import (
     stream_is_interactive_tty,
 )
 from app.shortcuts import maybe_setup_shortcuts
+from app.tunnel_tools import augment_tunnel_tool_paths, ensure_cloudflared, find_cloudflared
 
 ROOT_DIR = exec_root()
 VENV_DIR = ROOT_DIR / ".venv"
@@ -155,33 +156,18 @@ def venv_python_path() -> Path:
 
 def _augment_tool_paths() -> None:
     """Ensure common package-manager binary locations are in PATH (Finder/WinGet/Homebrew)."""
-    extra_dirs: list[Path] = [exec_root(), bundle_root(), bundle_root() / "bin"]
-    if sys.platform == "darwin":
-        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path.home() / ".local" / "bin"])
-    elif sys.platform != "win32":
-        extra_dirs.extend([Path.home() / ".local" / "bin", Path("/usr/local/bin"), Path("/snap/bin")])
-    elif sys.platform == "win32":
+    augment_tunnel_tool_paths(ROOT_DIR)
+    extra_dirs: list[Path] = []
+    if sys.platform == "win32":
         local_app = Path(os.environ.get("LOCALAPPDATA", ""))
         prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-        prog_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        extra_dirs.extend(
-            [
-                local_app / "Microsoft" / "WinGet" / "Links",
-                prog_files / "ffmpeg" / "bin",
-                Path(r"C:\ffmpeg\bin"),
-                prog_files / "cloudflared",
-                prog_x86 / "cloudflared",
-            ]
-        )
+        extra_dirs.extend([prog_files / "ffmpeg" / "bin", Path(r"C:\ffmpeg\bin")])
         winget_pkgs = local_app / "Microsoft" / "WinGet" / "Packages"
         if winget_pkgs.is_dir():
             for match in winget_pkgs.glob("Gyan.FFmpeg*"):
                 for bin_dir in match.rglob("bin"):
                     if (bin_dir / "ffmpeg.exe").is_file():
                         extra_dirs.append(bin_dir)
-            for match in winget_pkgs.glob("Cloudflare.cloudflared*"):
-                for exe in match.rglob("cloudflared.exe"):
-                    extra_dirs.append(exe.parent)
 
     current_parts = os.environ.get("PATH", "").split(os.pathsep)
     additions = [str(d) for d in extra_dirs if d.is_dir() and str(d) not in current_parts]
@@ -263,7 +249,7 @@ def _install_system_package(tool: str) -> bool:
     return False
 
 
-def ensure_media_tools(*, need_tunnel: bool) -> bool:
+def ensure_media_tools(*, need_tunnel: bool, require_tunnel: bool = False) -> bool:
     _augment_tool_paths()
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         print("[setup] FFmpeg/FFprobe not found. Attempting automatic install...")
@@ -285,12 +271,12 @@ def ensure_media_tools(*, need_tunnel: bool) -> bool:
         _show_error_dialog("WatchRoomy — FFmpeg Required", msg)
         return False
 
-    if need_tunnel and not shutil.which("cloudflared"):
-        print("[setup] cloudflared not found. Attempting automatic install...")
-        _install_system_package("cloudflared")
+    if need_tunnel and not find_cloudflared(ROOT_DIR):
+        if not ensure_cloudflared(ROOT_DIR, allow_download=True):
+            _install_system_package("cloudflared")
         _augment_tool_paths()
 
-    if need_tunnel and not shutil.which("cloudflared"):
+    if require_tunnel and not find_cloudflared(ROOT_DIR):
         hint = (
             "Install via winget:  winget install Cloudflare.cloudflared"
             if sys.platform == "win32"
@@ -673,7 +659,8 @@ def _run_launcher(args_list: list[str]) -> int:
                 _show_error_dialog("WatchRoomy — Port Busy", msg)
                 return 1
 
-        if not ensure_media_tools(need_tunnel=use_tunnel):
+        auto_tunnel = not bool(opts["no_tunnel"])
+        if not ensure_media_tools(need_tunnel=auto_tunnel, require_tunnel=use_tunnel):
             return 1
 
         maybe_setup_shortcuts(
@@ -692,9 +679,7 @@ def _run_launcher(args_list: list[str]) -> int:
             host_token = secrets.token_urlsafe(16)
             passthrough.extend(["--host-token", host_token])
 
-        if use_tunnel:
-            passthrough.append("--tunnel")
-        elif not bool(opts["no_tunnel"]) and shutil.which("cloudflared"):
+        if use_tunnel or (not bool(opts["no_tunnel"]) and find_cloudflared(ROOT_DIR)):
             passthrough.append("--tunnel")
         if not interactive and not use_tunnel:
             passthrough.extend(["--idle-shutdown-sec", str(BACKGROUND_IDLE_SHUTDOWN_SEC)])

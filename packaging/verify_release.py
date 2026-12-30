@@ -232,6 +232,8 @@ def main() -> int:
                 assert status_payload.get("app") == "WatchRoomy"
                 if expected_ver:
                     assert status_payload.get("version") == expected_ver, status_payload
+                tunnel_info = status_payload.get("tunnel") or {}
+                assert tunnel_info.get("cloudflared_available") is True, status_payload
 
             # Verify /api/host/logs and guest 403 isolation
             guest_req = urllib.request.Request(

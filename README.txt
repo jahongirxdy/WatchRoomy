@@ -61,14 +61,16 @@ Step 2 — Choose your movie or YouTube video:
     for themselves without changing it for others.
 
 Step 3 — Invite your friend:
-  - Same Wi-Fi / Tailscale: click "Invite" at the top of the page and
-    send that link to your friend.
-  - Over the Internet (different house/city):
-      Start with the --tunnel option:
-        * Windows: open Command Prompt/PowerShell in folder -> start.bat --tunnel
-        * macOS/Linux: ./start.sh --tunnel
-      Wait a few seconds for the "Guest URL" (https://...trycloudflare.com/?token=...)
-      to appear in the window, then send that link to your friend.
+  - Over the Internet (any Wi-Fi, mobile data, phone or laptop):
+      Just click "Invite" at the top of the page! WatchRoomy starts a
+      Cloudflare Quick Tunnel automatically (when cloudflared is
+      installed) and copies your public https://...trycloudflare.com link.
+      (You can also manage it in "Console", or pass --tunnel / --no-tunnel.)
+  - Same Wi-Fi only (direct LAN, no tunnel):
+      Start with --host 0.0.0.0 --no-tunnel:
+        * Windows: start.bat --host 0.0.0.0 --no-tunnel
+        * macOS/Linux: ./start.sh --host 0.0.0.0 --no-tunnel
+      Then copy the "Same Wi-Fi (LAN) Guest URL" from Console or terminal.
 
 Step 4 — Add subtitles for local movies (optional):
   - External subtitle files in your folder are NOT added automatically.

@@ -73,7 +73,7 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 2. WatchRoomy starts the local server and opens your **Host URL** in your default browser.
 3. Click **Add Movie** (opens your OS native file picker, or **Browse Folder** to pick in-browser) and select a local video file.
    - If the container or audio needs browser compatibility (e.g., MKV or AC-3/DTS 5.1 audio), WatchRoomy extracts embedded text subtitles and runs a lossless video stream-copy remux automatically.
-4. Click **Invite** in the top bar (or copy the **Guest URL** from the terminal) and send it to your friends.
+4. Click **Invite** in the top bar—WatchRoomy auto-starts the **Cloudflare Quick Tunnel** (when `cloudflared` is installed) and copies a public `https://*.trycloudflare.com/?token=...` invite link that works for friends anywhere (laptop or phone).
 
 ### CLI Examples
 
@@ -97,13 +97,17 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 
 ## Remote Sharing
 
-### Option 1: Cloudflare Quick Tunnel (Built-in)
+### Option 1: Cloudflare Quick Tunnel (Auto-Enabled by Default)
+
+WatchRoomy automatically starts a Cloudflare Quick Tunnel on launch whenever `cloudflared` is available (use `--no-tunnel` to disable it, or `--tunnel` to require/auto-install `cloudflared`):
 
 ```bash
 ./start.sh --movie ~/Videos/movie.mp4 --tunnel
 ```
 
 Launches `cloudflared tunnel --url http://127.0.0.1:8000`, prints a shareable `https://*.trycloudflare.com/?token=...` **Guest URL**, and stops both processes cleanly on `Ctrl+C`.
+
+For fast direct **same-Wi-Fi (LAN)** streaming without a tunnel, pass `--host 0.0.0.0 --no-tunnel` and copy the **Same Wi-Fi (LAN) Guest URL** from **Console** (or terminal).
 
 ### Option 2: Tailscale Funnel
 

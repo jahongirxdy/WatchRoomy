@@ -228,6 +228,11 @@ const state = {
   ytPreviewItem: null,
   updateInfo: null,
   tunnelGuestUrl: null,
+  tunnelStarting: false,
+  tunnelError: null,
+  lanGuestUrl: null,
+  inviteWaitInFlight: false,
+  lastPointerType: "mouse",
   consolePollTimer: null,
   users: [],
   subtitles: [],
@@ -569,7 +574,9 @@ async function checkForUpdates(forceRefresh = false) {
   if (forceRefresh) params.set("refresh", "1");
   const qs = params.toString();
   try {
-    const resp = await fetch(`/api/host/update-check${qs ? `?${qs}` : ""}`);
+    const resp = await fetch(`/api/host/update-check${qs ? `?${qs}` : ""}`, {
+      credentials: "same-origin",
+    });
     if (!resp.ok) return null;
     const data = await resp.json();
     applyUpdateStatus(data);
@@ -1078,8 +1085,11 @@ async function applyServerState(nextState, { forceSeek = false } = {}) {
             await mediaPlay();
             autoplayBanner.hidden = true;
           } catch (_autoplayErr) {
+            const wasHidden = autoplayBanner.hidden;
             autoplayBanner.hidden = false;
-            showToast("Browser blocked autoplay — click Start Synced Playback.", 4000);
+            if (wasHidden) {
+              showToast("Browser blocked autoplay — tap Start Synced Playback.", 4000);
+            }
           }
         }
       }
@@ -1500,6 +1510,10 @@ function connectWebSocket(displayName) {
         } else {
           applyUpdateStatus(null);
           state.tunnelGuestUrl = null;
+          state.tunnelStarting = false;
+          state.tunnelError = null;
+          state.lanGuestUrl = null;
+          updateInviteButtonUi();
         }
 
         localStorage.setItem(STORAGE_NAME_KEY, msg.name);
@@ -1507,6 +1521,9 @@ function connectWebSocket(displayName) {
         joinGate.hidden = true;
         joinError.hidden = true;
         joinSubmitBtn.disabled = false;
+        if (window.innerWidth <= 860) {
+          chatSidebar.classList.add("collapsed");
+        }
 
         state.queue = Array.isArray(msg.queue) ? msg.queue : [];
         updateMediaInfoUi(msg.media_info);
@@ -1665,7 +1682,13 @@ function connectWebSocket(displayName) {
   ws.addEventListener("close", () => {
     stopIntervals();
     setConnectionStatus("offline");
-    if (state.intentionalClose || !state.joined) {
+    if (state.intentionalClose) {
+      return;
+    }
+    if (!state.joined) {
+      joinSubmitBtn.disabled = false;
+      joinError.textContent = "Could not connect to the room yet. Check the link/connection and tap Enter Room again.";
+      joinError.hidden = false;
       return;
     }
     const delay = Math.min(10000, 1000 * 2 ** state.reconnectAttempt);
@@ -1899,7 +1922,8 @@ videoEl.addEventListener("error", () => {
   let title = "Video Playback Error";
   let detail = "The browser failed to decode or load this media stream.";
 
-  if (errCode === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED || errCode === MediaError.MEDIA_ERR_DECODE) {
+  const mediaErr = window.MediaError;
+  if (errCode === (mediaErr?.MEDIA_ERR_SRC_NOT_SUPPORTED ?? 4) || errCode === (mediaErr?.MEDIA_ERR_DECODE ?? 3)) {
     if (info && info.container.startsWith("MKV")) {
       title = "Unsupported MKV Container";
       detail = "This browser cannot play MKV directly. Host should run --remux or click Stream-Copy Remux to MP4.";
@@ -1909,7 +1933,7 @@ videoEl.addEventListener("error", () => {
     } else {
       detail = "Codec or container is unsupported by this browser. Host can try Stream-Copy Remux to MP4, or try Chromium.";
     }
-  } else if (errCode === MediaError.MEDIA_ERR_NETWORK) {
+  } else if (errCode === (mediaErr?.MEDIA_ERR_NETWORK ?? 2)) {
     title = "Stream Network Interrupted";
     detail = "The video Range stream dropped or timed out. Click Reload Stream or check your connection/tunnel.";
   }
@@ -1962,7 +1986,10 @@ quitServerBtn.addEventListener("click", async () => {
     state.reconnectTimer = null;
   }
   try {
-    const res = await fetch(`/api/host/shutdown${hostAuthQuery()}`, { method: "POST" });
+    const res = await fetch(`/api/host/shutdown${hostAuthQuery()}`, {
+      method: "POST",
+      credentials: "same-origin",
+    });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -2000,9 +2027,12 @@ videoEl.addEventListener("canplay", () => {
 });
 
 videoEl.addEventListener("click", (e) => {
-  if (e.target === videoEl) {
-    togglePlayPause();
+  if (e.target !== videoEl) return;
+  if (state.lastPointerType === "touch" && playerShell.classList.contains("controls-hidden")) {
+    wakeControls();
+    return;
   }
+  togglePlayPause();
 });
 
 videoEl.addEventListener("dblclick", () => {
@@ -2061,24 +2091,40 @@ scrubBar.addEventListener("pointerdown", (e) => {
   };
   updatePreview(e.clientX);
 
-  const onMove = (ev) => updatePreview(ev.clientX);
-  const onUp = (ev) => {
+  const finishScrub = (ev, commitSeek) => {
     scrubBar.removeEventListener("pointermove", onMove);
     scrubBar.removeEventListener("pointerup", onUp);
+    scrubBar.removeEventListener("pointercancel", onCancel);
     state.isScrubbing = false;
     scrubTooltip.hidden = true;
-    const targetSec = updatePreview(ev.clientX);
-    sendControl("seek", targetSec);
+    if (commitSeek) {
+      const targetSec = updatePreview(ev.clientX);
+      sendControl("seek", targetSec);
+    } else {
+      updateTimeUi();
+    }
   };
+  const onMove = (ev) => updatePreview(ev.clientX);
+  const onUp = (ev) => finishScrub(ev, true);
+  const onCancel = (ev) => finishScrub(ev, false);
   scrubBar.addEventListener("pointermove", onMove);
   scrubBar.addEventListener("pointerup", onUp);
+  scrubBar.addEventListener("pointercancel", onCancel);
 });
 
-// Fullscreen on outer #app-shell (keeps subtitles + chat sidebar accessible!)
+// Fullscreen on outer #app-shell (keeps subtitles + chat sidebar accessible, with iOS Safari fallback)
 function toggleFullscreen() {
   if (!document.fullscreenElement) {
-    appShell.requestFullscreen().catch(() => {});
-  } else {
+    if (typeof appShell.requestFullscreen === "function") {
+      appShell.requestFullscreen().catch(() => {
+        if (!isYouTubeActive() && typeof videoEl.webkitEnterFullscreen === "function") {
+          videoEl.webkitEnterFullscreen();
+        }
+      });
+    } else if (!isYouTubeActive() && typeof videoEl.webkitEnterFullscreen === "function") {
+      videoEl.webkitEnterFullscreen();
+    }
+  } else if (typeof document.exitFullscreen === "function") {
     document.exitFullscreen().catch(() => {});
   }
 }
@@ -2090,8 +2136,17 @@ document.addEventListener("fullscreenchange", () => {
   setButtonIcon(fullscreenBtn, inFs ? "exitFullscreen" : "fullscreen", 18);
 });
 
-// Idle mouse hiding on player
-playerShell.addEventListener("mousemove", wakeControls);
+// Idle mouse / touch hiding on player
+playerShell.addEventListener("pointerdown", (e) => {
+  state.lastPointerType = e.pointerType || "mouse";
+  if (e.pointerType === "touch") {
+    wakeControls();
+  }
+});
+playerShell.addEventListener("mousemove", (e) => {
+  state.lastPointerType = e.pointerType || "mouse";
+  wakeControls();
+});
 playerShell.addEventListener("mouseenter", wakeControls);
 
 // Drag & Drop Subtitles on playerShell (local movies only)
@@ -2195,28 +2250,190 @@ resyncBtn.addEventListener("click", () => {
   showToast("Resynced to room clock.");
 });
 
-copyInviteBtn.addEventListener("click", async () => {
-  const token = state.inviteToken || initialRoomToken;
-  const localInviteUrl = token
-    ? `${window.location.origin}/?token=${encodeURIComponent(token)}`
-    : `${window.location.origin}/`;
-  const inviteUrl = state.tunnelGuestUrl || localInviteUrl;
+function isLoopbackHostname(hostname) {
+  const h = (hostname || "").toLowerCase();
+  return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
+}
+
+async function copyTextToClipboard(text) {
+  if (!text) return false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand below (needed on plain HTTP LAN / strict mobile browsers)
+    }
+  }
   try {
-    await navigator.clipboard.writeText(inviteUrl);
-    copyInviteLabel.textContent = state.tunnelGuestUrl ? "Copied Tunnel" : "Copied";
-    setButtonIcon(copyInviteBtn, "check", 14);
-    setTimeout(() => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+function updateInviteButtonUi() {
+  if (state.inviteWaitInFlight) return;
+  copyInviteBtn.classList.toggle("is-tunnel-live", Boolean(state.isHost && state.tunnelGuestUrl));
+  copyInviteBtn.classList.toggle("is-tunnel-starting", Boolean(state.isHost && !state.tunnelGuestUrl && state.tunnelStarting));
+
+  if (!state.isHost) {
+    copyInviteBtn.title = "Copy room invite link";
+    return;
+  }
+  if (state.tunnelGuestUrl) {
+    copyInviteBtn.title = "Copy public invite link (works anywhere, phones & laptops)";
+  } else if (state.tunnelStarting) {
+    copyInviteBtn.title = "Starting public invite link…";
+  } else if (state.lanGuestUrl) {
+    copyInviteBtn.title = "Click to start & copy public invite link (or same-Wi-Fi fallback)";
+  } else {
+    copyInviteBtn.title = "Click to start & copy public invite link (works anywhere)";
+  }
+}
+
+function applyHostUrls(urls) {
+  if (!urls) return;
+  state.lanGuestUrl = urls.lan_guest_url || null;
+  localGuestUrlInput.value = urls.lan_guest_url || "";
+  copyLocalGuestBtn.disabled = !urls.lan_guest_url;
+  localHostUrlInput.value = urls.local_host_url || "";
+}
+
+async function waitForPublicTunnelUrl(timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && !state.intentionalClose) {
+    const data = await refreshHostStatusAndTunnel();
+    if (data && data.tunnel) {
+      if (data.tunnel.active && data.tunnel.guest_url) {
+        return { url: data.tunnel.guest_url, error: null };
+      }
+      if (data.tunnel.error && !data.tunnel.starting) {
+        return { url: null, error: data.tunnel.error };
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+  return { url: state.tunnelGuestUrl, error: state.tunnelError };
+}
+
+function flashInviteCopied(labelText, toastText) {
+  copyInviteLabel.textContent = labelText;
+  setButtonIcon(copyInviteBtn, "check", 14);
+  if (toastText) showToast(toastText, 3500);
+  setTimeout(() => {
+    copyInviteLabel.textContent = "Invite";
+    setButtonIcon(copyInviteBtn, "copy", 14);
+    updateInviteButtonUi();
+  }, 2000);
+}
+
+copyInviteBtn.addEventListener("click", async () => {
+  if (state.inviteWaitInFlight) return;
+  const token = state.inviteToken || initialRoomToken;
+
+  if (!state.isHost) {
+    if (isLoopbackHostname(window.location.hostname)) {
+      showToast("Ask the host to click Invite to share the public link.", 4000);
+      return;
+    }
+    const guestInvite = token
+      ? `${window.location.origin}/?token=${encodeURIComponent(token)}`
+      : `${window.location.origin}/`;
+    const copied = await copyTextToClipboard(guestInvite);
+    if (copied) {
+      flashInviteCopied("Copied", "Invite link copied!");
+    } else {
+      showToast(`Invite URL: ${guestInvite}`, 6000);
+    }
+    return;
+  }
+
+  // Host flow: never silently copy a broken 127.0.0.1 link
+  if (state.tunnelGuestUrl) {
+    const copied = await copyTextToClipboard(state.tunnelGuestUrl);
+    if (copied) {
+      flashInviteCopied("Copied Public", "Public invite link copied — works on any phone or Wi-Fi!");
+    } else {
+      openHostConsoleModal();
+      showToast(`Public Invite URL: ${state.tunnelGuestUrl}`, 6000);
+    }
+    return;
+  }
+
+  state.inviteWaitInFlight = true;
+  copyInviteBtn.disabled = true;
+  copyInviteLabel.textContent = "Starting…";
+  showToast("Starting public invite link…", 4000);
+
+  try {
+    if (!state.tunnelStarting) {
+      const startResp = await fetch(`/api/host/tunnel/start${hostAuthQuery()}`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (startResp.ok) {
+        const startData = await startResp.json();
+        if (startData && startData.tunnel) applyTunnelUi(startData.tunnel);
+      }
+    }
+
+    const { url, error } = await waitForPublicTunnelUrl(20000);
+    if (url) {
+      const copied = await copyTextToClipboard(url);
+      if (copied) {
+        flashInviteCopied("Copied Public", "Public invite link copied — works on any phone or Wi-Fi!");
+      } else {
+        openHostConsoleModal();
+        showToast(`Public Invite URL: ${url}`, 6000);
+      }
+      return;
+    }
+
+    if (state.lanGuestUrl) {
+      const copied = await copyTextToClipboard(state.lanGuestUrl);
+      if (copied) {
+        flashInviteCopied("Copied Wi-Fi", "Public tunnel unavailable — copied same-Wi-Fi link instead.");
+      } else {
+        openHostConsoleModal();
+        showToast(`Same Wi-Fi URL: ${state.lanGuestUrl}`, 6000);
+      }
+      return;
+    }
+
+    openHostConsoleModal();
+    showToast(
+      error || "Could not start public link. Check Console for details.",
+      5000
+    );
+  } finally {
+    state.inviteWaitInFlight = false;
+    copyInviteBtn.disabled = false;
+    if (copyInviteLabel.textContent === "Starting…") {
       copyInviteLabel.textContent = "Invite";
       setButtonIcon(copyInviteBtn, "copy", 14);
-    }, 1800);
-  } catch {
-    showToast(`Invite URL: ${inviteUrl}`, 5000);
+    }
+    updateInviteButtonUi();
   }
 });
 
 function applyTunnelUi(tunnel) {
   if (!tunnel) return;
+  const wasLive = Boolean(state.tunnelGuestUrl);
   state.tunnelGuestUrl = tunnel.active && tunnel.guest_url ? tunnel.guest_url : null;
+  state.tunnelStarting = Boolean(tunnel.starting);
+  state.tunnelError = tunnel.error || null;
   tunnelStatusBadge.classList.remove("is-live", "is-starting");
 
   if (tunnel.active && tunnel.guest_url) {
@@ -2226,14 +2443,17 @@ function applyTunnelUi(tunnel) {
     tunnelToggleBtn.disabled = false;
     tunnelUrlRow.hidden = false;
     tunnelGuestUrlInput.value = tunnel.guest_url;
+    if (!wasLive && state.joined && !state.inviteWaitInFlight) {
+      showToast("Public invite link is live — click Invite to copy!", 3200);
+    }
   } else if (tunnel.starting) {
     tunnelStatusBadge.textContent = "Starting…";
     tunnelStatusBadge.classList.add("is-starting");
     tunnelToggleBtn.textContent = "Stop Tunnel";
     tunnelToggleBtn.disabled = false;
     tunnelUrlRow.hidden = true;
-    if (hostConsoleModal.hidden && !state.intentionalClose) {
-      setTimeout(refreshHostStatusAndTunnel, 1500);
+    if (hostConsoleModal.hidden && !state.intentionalClose && !state.inviteWaitInFlight) {
+      setTimeout(refreshHostStatusAndTunnel, 1200);
     }
   } else {
     tunnelStatusBadge.textContent = "Off";
@@ -2250,31 +2470,35 @@ function applyTunnelUi(tunnel) {
     tunnelError.hidden = true;
     tunnelError.textContent = "";
   }
+  updateInviteButtonUi();
 }
 
 async function refreshHostStatusAndTunnel() {
-  if (!state.isHost) return;
+  if (!state.isHost) return null;
   try {
-    const resp = await fetch(`/api/host/status${hostAuthQuery()}`);
-    if (!resp.ok) return;
+    const resp = await fetch(`/api/host/status${hostAuthQuery()}`, { credentials: "same-origin" });
+    if (!resp.ok) return null;
     const data = await resp.json();
+    if (data && data.urls) {
+      applyHostUrls(data.urls);
+    }
     if (data && data.tunnel) {
       applyTunnelUi(data.tunnel);
     }
+    return data;
   } catch {
-    // Ignore background probe errors
+    return null;
   }
 }
 
 async function refreshHostConsole() {
   if (!state.isHost) return;
   try {
-    const resp = await fetch(`/api/host/logs${hostAuthQuery()}`);
+    const resp = await fetch(`/api/host/logs${hostAuthQuery()}`, { credentials: "same-origin" });
     if (!resp.ok) return;
     const data = await resp.json();
     if (data.urls) {
-      localGuestUrlInput.value = data.urls.local_guest_url || "";
-      localHostUrlInput.value = data.urls.local_host_url || "";
+      applyHostUrls(data.urls);
     }
     if (data.tunnel) {
       applyTunnelUi(data.tunnel);
@@ -2308,14 +2532,14 @@ function closeHostConsoleModal() {
 
 async function copyFieldText(inputEl, btnEl) {
   if (!inputEl.value) return;
-  try {
-    await navigator.clipboard.writeText(inputEl.value);
+  const copied = await copyTextToClipboard(inputEl.value);
+  if (copied) {
     const prev = btnEl.textContent;
     btnEl.textContent = "Copied";
     setTimeout(() => {
       btnEl.textContent = prev;
     }, 1500);
-  } catch {
+  } else {
     inputEl.select();
     showToast(inputEl.value, 5000);
   }
@@ -2329,7 +2553,10 @@ hostConsoleModal.addEventListener("click", (e) => {
 consoleRefreshBtn.addEventListener("click", refreshHostConsole);
 consoleClearBtn.addEventListener("click", async () => {
   if (!state.isHost) return;
-  await fetch(`/api/host/logs/clear${hostAuthQuery()}`, { method: "POST" });
+  await fetch(`/api/host/logs/clear${hostAuthQuery()}`, {
+    method: "POST",
+    credentials: "same-origin",
+  });
   refreshHostConsole();
 });
 copyTunnelUrlBtn.addEventListener("click", () => copyFieldText(tunnelGuestUrlInput, copyTunnelUrlBtn));
@@ -2342,7 +2569,10 @@ tunnelToggleBtn.addEventListener("click", async () => {
   tunnelToggleBtn.disabled = true;
   try {
     const endpoint = stopping ? "/api/host/tunnel/stop" : "/api/host/tunnel/start";
-    const resp = await fetch(`${endpoint}${hostAuthQuery()}`, { method: "POST" });
+    const resp = await fetch(`${endpoint}${hostAuthQuery()}`, {
+      method: "POST",
+      credentials: "same-origin",
+    });
     if (resp.ok) {
       const data = await resp.json();
       if (data.tunnel) applyTunnelUi(data.tunnel);

@@ -157,7 +157,9 @@ def _augment_tool_paths() -> None:
     """Ensure common package-manager binary locations are in PATH (Finder/WinGet/Homebrew)."""
     extra_dirs: list[Path] = [exec_root(), bundle_root(), bundle_root() / "bin"]
     if sys.platform == "darwin":
-        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin")])
+        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path.home() / ".local" / "bin"])
+    elif sys.platform != "win32":
+        extra_dirs.extend([Path.home() / ".local" / "bin", Path("/usr/local/bin"), Path("/snap/bin")])
     elif sys.platform == "win32":
         local_app = Path(os.environ.get("LOCALAPPDATA", ""))
         prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
@@ -332,6 +334,7 @@ def parse_launcher_args(argv: list[str]) -> tuple[dict[str, object], list[str]]:
         "show_help": False,
         "show_version": False,
         "use_tunnel": False,
+        "no_tunnel": False,
         "no_open": False,
         "install_shortcut": False,
         "install_shortcut_only": False,
@@ -369,7 +372,14 @@ def parse_launcher_args(argv: list[str]) -> tuple[dict[str, object], list[str]]:
             i += 1
         elif arg == "--tunnel":
             opts["use_tunnel"] = True
+            opts["no_tunnel"] = False
             opts["has_session_override"] = True
+            i += 1
+        elif arg == "--no-tunnel":
+            opts["no_tunnel"] = True
+            opts["use_tunnel"] = False
+            opts["has_session_override"] = True
+            passthrough.append(arg)
             i += 1
         elif arg == "--no-open":
             opts["no_open"] = True
@@ -683,6 +693,8 @@ def _run_launcher(args_list: list[str]) -> int:
             passthrough.extend(["--host-token", host_token])
 
         if use_tunnel:
+            passthrough.append("--tunnel")
+        elif not bool(opts["no_tunnel"]) and shutil.which("cloudflared"):
             passthrough.append("--tunnel")
         if not interactive and not use_tunnel:
             passthrough.extend(["--idle-shutdown-sec", str(BACKGROUND_IDLE_SHUTDOWN_SEC)])

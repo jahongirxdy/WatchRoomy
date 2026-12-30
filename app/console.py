@@ -13,26 +13,34 @@ from collections import deque
 from pathlib import Path
 from typing import TextIO
 
-from app.runtime import hidden_subprocess_kwargs
+from app.runtime import bundle_root, exec_root, hidden_subprocess_kwargs
 
 TUNNEL_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
 def augment_tunnel_tool_paths() -> None:
-    """Ensure common package-manager paths containing cloudflared are on PATH."""
-    extra_dirs: list[Path] = []
+    """Ensure common package-manager and user bin paths containing cloudflared are on PATH."""
+    extra_dirs: list[Path] = [exec_root(), bundle_root(), bundle_root() / "bin"]
     if sys.platform == "darwin":
-        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin")])
+        extra_dirs.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path.home() / ".local" / "bin"])
     elif sys.platform == "win32":
         local_app = Path(os.environ.get("LOCALAPPDATA", ""))
         prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
         prog_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        extra_dirs.extend([prog_files / "cloudflared", prog_x86 / "cloudflared"])
+        extra_dirs.extend(
+            [
+                local_app / "Microsoft" / "WinGet" / "Links",
+                prog_files / "cloudflared",
+                prog_x86 / "cloudflared",
+            ]
+        )
         winget_pkgs = local_app / "Microsoft" / "WinGet" / "Packages"
         if winget_pkgs.is_dir():
             for match in winget_pkgs.glob("Cloudflare.cloudflared*"):
                 for exe in match.rglob("cloudflared.exe"):
                     extra_dirs.append(exe.parent)
+    else:
+        extra_dirs.extend([Path.home() / ".local" / "bin", Path("/usr/local/bin"), Path("/snap/bin")])
 
     current_parts = os.environ.get("PATH", "").split(os.pathsep)
     additions = [str(d) for d in extra_dirs if d.is_dir() and str(d) not in current_parts]
@@ -265,8 +273,26 @@ class TunnelManager:
             "cloudflared_available": bool(self._cloudflared_bin()),
         }
 
+    def _activate_public_url(self, proc: subprocess.Popen[str], found_url: str) -> None:
+        with self._lock:
+            if self._proc is not proc or self._stop_requested or self._active:
+                return
+            self._public_url = found_url
+            self._starting = False
+            self._active = True
+            self._error = None
+        guest_url = f"{found_url}/?token={self.room_token}"
+        print(
+            "\n=== WatchRoomy Cloudflare Tunnel ===\n"
+            f"  Guest URL: {guest_url}\n"
+            "===================================\n",
+            flush=True,
+        )
+
     def _watch_proc(self, proc: subprocess.Popen[str]) -> None:
         last_line = ""
+        pending_url: str | None = None
+        fallback_timer: threading.Timer | None = None
         try:
             if proc.stdout is not None:
                 for raw in proc.stdout:
@@ -277,24 +303,26 @@ class TunnelManager:
                     print(f"[cloudflared] {line}", flush=True)
                     match = TUNNEL_URL_RE.search(line)
                     if match:
-                        found_url = match.group(0)
-                        with self._lock:
-                            if self._proc is proc and not self._stop_requested:
-                                self._public_url = found_url
-                                self._starting = False
-                                self._active = True
-                                self._error = None
-                        guest_url = f"{found_url}/?token={self.room_token}"
-                        print(
-                            "\n=== WatchRoomy Cloudflare Tunnel ===\n"
-                            f"  Guest URL: {guest_url}\n"
-                            "===================================\n",
-                            flush=True,
+                        pending_url = match.group(0)
+                        if fallback_timer is not None:
+                            fallback_timer.cancel()
+                        fallback_timer = threading.Timer(
+                            3.0, self._activate_public_url, args=(proc, pending_url)
                         )
+                        fallback_timer.daemon = True
+                        fallback_timer.start()
+                    elif pending_url and "Registered tunnel connection" in line:
+                        if fallback_timer is not None:
+                            fallback_timer.cancel()
+                            fallback_timer = None
+                        self._activate_public_url(proc, pending_url)
             rc = proc.wait()
         except Exception as exc:
             rc = -1
             last_line = str(exc)
+        finally:
+            if fallback_timer is not None:
+                fallback_timer.cancel()
 
         with self._lock:
             if self._proc is not proc:

@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import secrets
+import shutil
+import socket
 import sys
 import time
 from collections import defaultdict, deque
@@ -21,7 +23,7 @@ from fastapi import FastAPI, File, Request, Response, UploadFile, WebSocket, Web
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.console import ConsoleBuffer, TunnelManager
+from app.console import ConsoleBuffer, TunnelManager, augment_tunnel_tool_paths
 from app.media import (
     MediaError,
     MediaInfo,
@@ -89,6 +91,43 @@ def _is_host_request(request_or_ws: Request | WebSocket, host_token: str) -> boo
         or request_or_ws.cookies.get(HOST_COOKIE)
     )
     return _const_eq(candidate, host_token)
+
+
+def _detect_lan_ip() -> str | None:
+    """Return this machine's outbound LAN IPv4 address without sending network traffic."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127.") and ip != "0.0.0.0":
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return None
+
+
+def _build_share_urls(host: str, port: int, room_token: str, host_token: str) -> dict[str, object]:
+    """Build honest host, LAN, and loopback URLs from the bound host/port."""
+    is_wildcard = host in {"0.0.0.0", "::"}
+    is_loopback = host in {"127.0.0.1", "::1", "localhost"}
+    display_host = "127.0.0.1" if is_wildcard else host
+    local_host_url = f"http://{display_host}:{port}/?token={room_token}&host={host_token}"
+
+    lan_host: str | None = None
+    if is_wildcard:
+        lan_host = _detect_lan_ip()
+    elif not is_loopback:
+        lan_host = host
+
+    lan_guest_url = f"http://{lan_host}:{port}/?token={room_token}" if lan_host else None
+    return {
+        "bound_lan": not is_loopback,
+        "lan_guest_url": lan_guest_url,
+        "local_guest_url": lan_guest_url or "",
+        "local_host_url": local_host_url,
+    }
 
 
 def create_app(
@@ -387,6 +426,7 @@ def create_app(
                 "version": APP_VERSION,
                 "port": config.port,
                 "clients": len(room_manager.clients),
+                "urls": _build_share_urls(config.host, config.port, config.room_token, config.host_token),
                 "tunnel": active_tunnel.status_dict(),
             },
         )
@@ -395,16 +435,12 @@ def create_app(
     async def host_logs(request: Request) -> JSONResponse:
         if not _is_host_request(request, config.host_token):
             return JSONResponse(status_code=403, content={"error": "Host authentication required."})
-        display_host = "127.0.0.1" if config.host in {"0.0.0.0", "::"} else config.host
         return JSONResponse(
             status_code=200,
             content={
                 "ok": True,
                 "lines": active_console.get_lines(),
-                "urls": {
-                    "local_guest_url": f"http://{display_host}:{config.port}/?token={config.room_token}",
-                    "local_host_url": f"http://{display_host}:{config.port}/?token={config.room_token}&host={config.host_token}",
-                },
+                "urls": _build_share_urls(config.host, config.port, config.room_token, config.host_token),
                 "tunnel": active_tunnel.status_dict(),
             },
         )
@@ -713,7 +749,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--audio-track", type=int, default=0, help="0-based audio stream index to inspect/remux (default: 0)")
     parser.add_argument("--extract-subs", action="store_true", help="Extract embedded text subtitles to cache as .vtt")
     parser.add_argument("--host-locked", action="store_true", help="Start with playback controls locked to host")
-    parser.add_argument("--tunnel", action="store_true", help="Start a Cloudflare quick tunnel for remote sharing")
+    parser.add_argument("--tunnel", action="store_true", help="Require/start a Cloudflare quick tunnel for remote sharing")
+    parser.add_argument("--no-tunnel", action="store_true", help="Do not auto-start the Cloudflare quick tunnel on launch")
     parser.add_argument(
         "--cache-dir",
         type=str,
@@ -842,6 +879,9 @@ def main(argv: list[str] | None = None) -> int:
     if not default_dir.is_dir() or not default_dir.is_relative_to(browse_root):
         default_dir = browse_root
 
+    augment_tunnel_tool_paths()
+    auto_tunnel = bool(args.tunnel) or (not bool(args.no_tunnel) and bool(shutil.which("cloudflared")))
+
     config = AppConfig(
         movie_path=movie_path,
         original_media_info=original_info,
@@ -854,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         host_locked=args.host_locked,
         idle_shutdown_sec=max(0, int(args.idle_shutdown_sec)),
-        auto_tunnel=bool(args.tunnel),
+        auto_tunnel=auto_tunnel,
     )
     room_manager = RoomManager(
         room_token=room_token,
@@ -879,15 +919,24 @@ def main(argv: list[str] | None = None) -> int:
         tunnel_manager=tunnel_manager,
     )
 
-    display_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
-    guest_url = f"http://{display_host}:{args.port}/?token={room_token}"
-    host_url = f"http://{display_host}:{args.port}/?token={room_token}&host={host_token}"
+    urls = _build_share_urls(args.host, args.port, room_token, host_token)
+    host_url = str(urls["local_host_url"])
+    lan_guest_url = urls["lan_guest_url"]
 
     print("\n=== WatchRoomy Ready ===")
     if movie_path is None:
-        print("  Movie:     None selected yet — click 'Add Movie' in the browser UI")
-    print(f"  Guest URL: {guest_url}")
-    print(f"  Host URL:  {host_url}")
+        print("  Movie:         None selected yet — click 'Add Movie' in the browser UI")
+    print(f"  Host URL:      {host_url}")
+    if lan_guest_url:
+        print(f"  LAN Guest URL: {lan_guest_url}")
+    else:
+        print("  LAN Access:    Localhost only (use --host 0.0.0.0 for direct same-Wi-Fi sharing)")
+    if auto_tunnel:
+        print("  Public Tunnel: Starting Cloudflare Quick Tunnel (copy link via Invite)...")
+    elif args.no_tunnel:
+        print("  Public Tunnel: Disabled (--no-tunnel)")
+    else:
+        print("  Public Tunnel: Off (install cloudflared or open Console -> Start Public Tunnel)")
     if args.host_locked:
         print("  Controls:  HOST-LOCKED (only Host URL can play/pause/seek)")
     else:

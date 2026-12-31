@@ -9,9 +9,7 @@ import os
 import plistlib
 import re
 import secrets
-import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -87,20 +85,17 @@ def _pid_alive(pid: int) -> bool:
         return True
 
 
-def _ensure_ffmpeg_in_path(shim_dir: Path) -> str | None:
-    """Return an updated PATH string with stub ffmpeg/ffprobe if system binaries are absent."""
-    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        return None
-    shim_dir.mkdir(parents=True, exist_ok=True)
-    for tool in ("ffmpeg", "ffprobe"):
-        if sys.platform == "win32":
-            bat = shim_dir / f"{tool}.bat"
-            bat.write_text("@echo off\r\nif \"%1\"==\"-version\" echo " + tool + " stub\r\nexit /b 0\r\n", encoding="utf-8")
-        else:
-            sh = shim_dir / tool
-            sh.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-            sh.chmod(sh.stat().st_mode | stat.S_IEXEC)
-    return f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+def _verify_media_tools(binary: Path, tmp: Path) -> None:
+    search_root = binary.parent if sys.platform != "darwin" else DIST_DIR / "WatchRoomy.app"
+    suffix = ".exe" if sys.platform == "win32" else ""
+    tools = [next(search_root.rglob("bin/" + tool + suffix)) for tool in ("ffmpeg", "ffprobe")]
+    raw = tmp / "sample.pcm"
+    raw.write_bytes(bytes(44100 * 2))
+    sample = tmp / "sample.m4a"
+    subprocess.run([tools[0], "-v", "error", "-f", "s16le", "-ar", "44100", "-ac", "1",
+                    "-i", raw, "-c:a", "aac", sample], check=True, timeout=30)
+    result = subprocess.check_output([tools[1], "-v", "error", "-show_streams", "-of", "json", sample])
+    assert json.loads(result)["streams"][0]["codec_name"] == "aac"
 
 
 def _verify_macos_bundle() -> None:
@@ -184,13 +179,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="watchroomy-ci-tools-") as tmp_dir:
         env = os.environ.copy()
         env["WATCHROOMY_DISABLE_UPDATE_CHECK"] = "1"
-        patched_path = _ensure_ffmpeg_in_path(Path(tmp_dir))
-        if patched_path:
-            env["PATH"] = patched_path
+        _verify_media_tools(binary, Path(tmp_dir))
+        if (cache_dir / "instance-default.json").exists():
+            raise RuntimeError("Close your default room before running desktop verification.")
+        subprocess.run([str(binary), "--verify-desktop"], env=env, check=True, timeout=150)
 
         try:
             proc = subprocess.Popen(
-                [str(binary), "--port", str(TEST_PORT), "--no-open", "--no-tunnel",
+                [str(binary), "--port", str(TEST_PORT), "--no-open",
                  "--token", "-" + secrets.token_urlsafe(16),
                  "--host-token", "-" + secrets.token_urlsafe(16)],
                 cwd=str(binary.parent),
@@ -238,6 +234,7 @@ def main() -> int:
                 if expected_ver:
                     assert status_payload.get("version") == expected_ver, status_payload
                 tunnel_info = status_payload.get("tunnel") or {}
+                assert not tunnel_info["starting"] and not tunnel_info["active"] and not tunnel_info["url"]
                 assert tunnel_info.get("cloudflared_available") is True, status_payload
 
             # Verify /api/host/logs and guest 403 isolation

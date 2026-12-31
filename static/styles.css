@@ -1762,3 +1762,19 @@ body {
     font-size: 16px;
   }
 }
+
+#copy-invite-btn[aria-busy="true"] .icon-slot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: invite-spin .8s linear infinite;
+}
+#copy-invite-btn[aria-busy="true"] .icon-slot svg { display: none; }
+@keyframes invite-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #copy-invite-btn[aria-busy="true"] .icon-slot { animation: none; }
+}

@@ -52,6 +52,16 @@ for bin_name in ("cloudflared", "cloudflared.exe"):
     if os.environ.get("WATCHROOMY_BUNDLE_TUNNEL") != "0" and candidate.is_file():
         binaries.append((str(candidate), "bin"))
 
+media_dir = PROJECT_ROOT / "build" / "ffmpeg"
+for tool in ("ffmpeg", "ffprobe"):
+    name = tool + (".exe" if sys.platform == "win32" else "")
+    binaries.append((str(media_dir / "bin" / name), "bin"))
+datas.extend([
+    (str(media_dir / "ffmpeg-8.1.4.tar.xz"), "licenses/ffmpeg"),
+    (str(media_dir / "ffmpeg-8.1.4" / "COPYING.LGPLv2.1"), "licenses/ffmpeg"),
+    (str(PROJECT_ROOT / "packaging" / "build-ffmpeg.sh"), "licenses/ffmpeg"),
+])
+
 icon_path: str | None = None
 if sys.platform == "win32":
     icon_path = str(PROJECT_ROOT / "assets" / "watchroomy.ico")

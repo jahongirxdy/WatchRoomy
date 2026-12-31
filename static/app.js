@@ -2408,7 +2408,9 @@ copyInviteBtn.addEventListener("click", async () => {
 
   state.inviteWaitInFlight = true;
   copyInviteBtn.disabled = true;
-  copyInviteLabel.textContent = "Starting…";
+  copyInviteBtn.setAttribute("aria-busy", "true");
+  copyInviteBtn.setAttribute("aria-label", "Preparing invite link");
+  copyInviteLabel.textContent = "Preparing invite…";
   showToast("Starting public invite link…", 4000);
 
   try {
@@ -2440,10 +2442,14 @@ copyInviteBtn.addEventListener("click", async () => {
       error || "Could not start public link. Check Console for details.",
       5000
     );
+  } catch {
+    showToast("Could not prepare the invite. Check the room connection and try again.", 5000);
   } finally {
     state.inviteWaitInFlight = false;
+    copyInviteBtn.removeAttribute("aria-busy");
+    copyInviteBtn.removeAttribute("aria-label");
     copyInviteBtn.disabled = false;
-    if (copyInviteLabel.textContent === "Starting…") {
+    if (copyInviteLabel.textContent === "Preparing invite…") {
       copyInviteLabel.textContent = "Invite";
       setButtonIcon(copyInviteBtn, "copy", 14);
     }

@@ -72,13 +72,24 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a version such as 1.1.0"; exit 1; }
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare Windows FFmpeg compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: C:/msys64/usr/bin/bash.exe -lc "pacman --noconfirm --needed -S make diffutils mingw-w64-ucrt-x86_64-gcc"
+
       - name: Build & package WatchRoomy
         run: python packaging/build.py --version "${{ steps.meta.outputs.version }}"
 
       - name: Verify packaged WatchRoomy lifecycle
         env:
           WATCHROOMY_VERSION: ${{ steps.meta.outputs.version }}
-        run: python packaging/verify_release.py
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a python packaging/verify_release.py
+          else
+            python packaging/verify_release.py
+          fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

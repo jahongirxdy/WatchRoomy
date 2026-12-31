@@ -36,7 +36,7 @@ Only the host runs **WatchRoomy**—guests join directly in their browser using 
 
 ### Option A: Packaged Releases (Recommended)
 
-Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest)**—Python, the application libraries, and cloudflared are bundled. The launcher checks for FFmpeg separately.
+Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest)**—Python, FFmpeg, FFprobe, and cloudflared are included.
 
 | OS | Package | Notes |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/Wa
 | **macOS (Apple Silicon)** | `WatchRoomy-<version>-macos-arm64.dmg` | Open the `.dmg` and drag `WatchRoomy.app` into **Applications**. |
 | **Linux (x86_64)** | `WatchRoomy-<version>-linux-x86_64.tar.gz` | Extract and run `./install.sh` (installs to `~/.local/share/WatchRoomy` + app menu entry + `~/.local/bin/watchroomy`), or run `./WatchRoomy` directly. |
 
-> **Note:** Packaged releases bundle `cloudflared` automatically on Windows, macOS, and Linux for instant remote sharing. On first run, WatchRoomy also checks for `ffmpeg` (and downloads `cloudflared` automatically when running from source if missing).
+> **Note:** Packaged releases bundle `cloudflared` automatically on Windows, macOS, and Linux for instant remote sharing. FFmpeg and FFprobe are bundled too.
 
 <details>
 <summary><strong>Option B: Run from Source (Windows, macOS, Linux)</strong></summary>
@@ -70,7 +70,7 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 ## Quick Start
 
 1. Launch **WatchRoomy** (from your Start Menu / Applications / desktop shortcut, or `./start.sh`).
-2. WatchRoomy starts the local server and opens your **Host URL** in your default browser.
+2. Click **Start watch room** in the desktop window. Your default browser opens the local room. Use **Open room** or **Stop room** in the launcher.
 3. Click **Add Movie** (opens your OS native file picker, or **Browse Folder** to pick in-browser) and select a local video file.
    - If the container or audio needs browser compatibility (e.g., MKV or AC-3/DTS 5.1 audio), WatchRoomy extracts embedded text subtitles and runs a lossless video stream-copy remux automatically.
 4. Click **Invite**. Once WatchRoomy can reach the room through its public address, share the copied guest link with your friends. Keep the host running while they watch.
@@ -103,9 +103,9 @@ Keep the host room tab open while guests watch. On HTTPS invitation links and lo
 
 The tunnel still carries invitations, signaling, chat, subtitles and playback controls. WebRTC uses Google’s public STUN service for connection discovery. If the host tab is unavailable, the browser lacks support, or the network blocks the direct connection, playback uses the existing HTTP stream over the invitation link. Open **Status** to see the active transport. To test on one computer, open the guest link in a private window so the guest has separate room cookies.
 
-### Option 1: Cloudflare Quick Tunnel (Auto-Enabled by Default)
+### Option 1: Cloudflare Quick Tunnel
 
-WatchRoomy automatically bundles (in packaged builds) or downloads (when running from source) `cloudflared` and starts a Cloudflare Quick Tunnel on launch on Windows, macOS, and Linux (use `--no-tunnel` to disable it):
+Click **Invite** to start a public tunnel. To start the tunnel immediately from the command line, pass `--tunnel`.
 
 ```bash
 ./start.sh --movie ~/Videos/movie.mp4 --tunnel
@@ -160,7 +160,7 @@ Append `/?token=<room_token>` (or `&host=<host_token>` for yourself) to your `ht
 
 ## Building & Publishing Releases
 
-Build a release package locally for your current OS:
+Building the bundled FFmpeg tools requires Bash, make, and a C compiler (MSYS2 UCRT64 on Windows). Build for the current OS with:
 
 ```bash
 python -m pip install -r packaging/requirements-build.txt

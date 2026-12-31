@@ -664,7 +664,7 @@ def _run_launcher(args_list: list[str]) -> int:
                 _show_error_dialog("WatchRoomy — Port Busy", msg)
                 return 1
 
-        auto_tunnel = not bool(opts["no_tunnel"])
+        auto_tunnel = use_tunnel
         if not ensure_media_tools(need_tunnel=auto_tunnel, require_tunnel=use_tunnel):
             return 1
 
@@ -684,7 +684,7 @@ def _run_launcher(args_list: list[str]) -> int:
             host_token = secrets.token_urlsafe(16)
             passthrough.append(f"--host-token={host_token}")
 
-        if use_tunnel or (not bool(opts["no_tunnel"]) and find_cloudflared(ROOT_DIR)):
+        if use_tunnel:
             passthrough.append("--tunnel")
         if not interactive and not use_tunnel:
             passthrough.extend(["--idle-shutdown-sec", str(BACKGROUND_IDLE_SHUTDOWN_SEC)])
@@ -817,6 +817,13 @@ def main(argv: list[str] | None = None) -> int:
         from app.main import main as server_main
 
         return server_main(args_list[1:])
+
+    if not args_list or args_list == ["--verify-desktop"]:
+        from app.desktop import show_launcher
+        return show_launcher(
+            _default_instance_file(), _probe_watchroomy_instance, open_default_browser,
+            verify=bool(args_list),
+        )
 
     exit_code = _run_launcher(args_list)
     if (

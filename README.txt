@@ -31,15 +31,16 @@ the launcher for your computer:
   * Linux:    Run  bash start.sh  in the folder (first time)
 
 What happens automatically on your first run:
-  - Packaged builds bundle Python, all Python libraries, and cloudflared
+  - Packaged builds bundle Python, all Python libraries, FFmpeg, FFprobe, and cloudflared
     (for instant remote sharing); source runs create a local .venv and
     download cloudflared automatically if needed.
-  - WatchRoomy checks for FFmpeg and attempts to install it if missing
+  - When running from source, WatchRoomy checks for FFmpeg and attempts to install it if missing
     (using winget on Windows, Homebrew on macOS, or your package manager
     on Linux).
   - Source runs ask (Y/N) if you want a WatchRoomy shortcut with its icon
     on your Desktop and App Menu / Start Menu / Applications.
-  - Once ready, WatchRoomy opens a new tab in your default web browser.
+  - Click Start watch room in the desktop window to open your browser.
+    Open room returns to the browser. Stop room ends the session.
 
 
 ------------------------------------------------------------------------

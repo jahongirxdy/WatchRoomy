@@ -889,7 +889,7 @@ def main(argv: list[str] | None = None) -> int:
         default_dir = browse_root
 
     augment_tunnel_tool_paths()
-    auto_tunnel = bool(args.tunnel) or not bool(args.no_tunnel)
+    auto_tunnel = bool(args.tunnel) and not args.no_tunnel
 
     config = AppConfig(
         movie_path=movie_path,
@@ -945,7 +945,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.no_tunnel:
         print("  Public Tunnel: Disabled (--no-tunnel)")
     else:
-        print("  Public Tunnel: Off (install cloudflared or open Console -> Start Public Tunnel)")
+        print("  Public Tunnel: Ready when you click Invite")
     if args.host_locked:
         print("  Controls:  HOST-LOCKED (only Host URL can play/pause/seek)")
     else:

@@ -257,6 +257,15 @@ def main(argv: list[str] | None = None) -> int:
         if updated_runtime != original_runtime:
             runtime_py.write_text(updated_runtime, encoding="utf-8")
 
+        bash = shutil.which("bash")
+        if sys.platform == "win32":
+            bash = str(Path(os.environ.get("MSYS2_ROOT", r"C:\msys64")) / "usr/bin/bash.exe")
+            env["MSYSTEM"] = "UCRT64"
+            env["CHERE_INVOKING"] = "1"
+        if not bash:
+            raise RuntimeError("Building bundled FFmpeg requires Bash, make and a C compiler.")
+        _run([bash, "-l", "packaging/build-ffmpeg.sh"], env=env)
+
         if not args.skip_cloudflared_bundle:
             _prepare_bundled_cloudflared()
 

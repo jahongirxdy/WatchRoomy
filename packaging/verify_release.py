@@ -8,6 +8,7 @@ import json
 import os
 import plistlib
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -189,7 +190,9 @@ def main() -> int:
 
         try:
             proc = subprocess.Popen(
-                [str(binary), "--port", str(TEST_PORT), "--no-open", "--no-tunnel"],
+                [str(binary), "--port", str(TEST_PORT), "--no-open", "--no-tunnel",
+                 "--token", "-" + secrets.token_urlsafe(16),
+                 "--host-token", "-" + secrets.token_urlsafe(16)],
                 cwd=str(binary.parent),
                 env=env,
                 stdin=subprocess.DEVNULL,

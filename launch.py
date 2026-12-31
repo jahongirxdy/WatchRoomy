@@ -408,7 +408,7 @@ def parse_launcher_args(argv: list[str]) -> tuple[dict[str, object], list[str]]:
         elif arg == "--token" and i + 1 < len(argv):
             opts["room_token"] = argv[i + 1]
             opts["has_session_override"] = True
-            passthrough.extend([arg, argv[i + 1]])
+            passthrough.append(f"{arg}={argv[i + 1]}")
             i += 2
         elif arg.startswith("--token="):
             opts["room_token"] = arg.split("=", 1)[1]
@@ -418,7 +418,7 @@ def parse_launcher_args(argv: list[str]) -> tuple[dict[str, object], list[str]]:
         elif arg == "--host-token" and i + 1 < len(argv):
             opts["host_token"] = argv[i + 1]
             opts["has_session_override"] = True
-            passthrough.extend([arg, argv[i + 1]])
+            passthrough.append(f"{arg}={argv[i + 1]}")
             i += 2
         elif arg.startswith("--host-token="):
             opts["host_token"] = arg.split("=", 1)[1]
@@ -677,12 +677,12 @@ def _run_launcher(args_list: list[str]) -> int:
         room_token = str(opts["room_token"] or "")
         if not room_token:
             room_token = secrets.token_urlsafe(16)
-            passthrough.extend(["--token", room_token])
+            passthrough.append(f"--token={room_token}")
 
         host_token = str(opts["host_token"] or "")
         if not host_token:
             host_token = secrets.token_urlsafe(16)
-            passthrough.extend(["--host-token", host_token])
+            passthrough.append(f"--host-token={host_token}")
 
         if use_tunnel or (not bool(opts["no_tunnel"]) and find_cloudflared(ROOT_DIR)):
             passthrough.append("--tunnel")

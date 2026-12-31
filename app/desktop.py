@@ -9,7 +9,6 @@ import time
 import tkinter as tk
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from tkinter import ttk
 
 from app.runtime import bundle_root, hidden_subprocess_kwargs, is_frozen
@@ -23,7 +22,11 @@ def show_launcher(instance_file, probe, open_browser, *, verify=False) -> int:
     frame.grid(sticky="nsew")
     icon = tk.PhotoImage(file=str(bundle_root() / "assets" / "watchroomy.png"))
     window.iconphoto(True, icon)
-    ttk.Label(frame, text="WatchRoomy", font=("TkDefaultFont", 23, "bold")).grid(sticky="w")
+    heading = ttk.Frame(frame)
+    heading.grid(sticky="w")
+    mark = icon.subsample(max(1, icon.width() // 44))
+    ttk.Label(heading, image=mark).grid(row=0, column=0, padx=(0, 10))
+    ttk.Label(heading, text="WatchRoomy", font=("TkDefaultFont", 23, "bold")).grid(row=0, column=1)
     status = tk.StringVar(value="Start a room to watch together.")
     ttk.Label(frame, textvariable=status, wraplength=360).grid(sticky="w", pady=(8, 20))
     buttons = ttk.Frame(frame)

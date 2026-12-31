@@ -177,6 +177,12 @@ def _augment_tool_paths() -> None:
     if additions:
         os.environ["PATH"] = os.pathsep.join(additions + current_parts)
 
+    if is_frozen():
+        # Keep helper versions consistent even when another FFmpeg is installed.
+        bundled = str(bundle_root() / "bin")
+        parts = os.environ.get("PATH", "").split(os.pathsep)
+        os.environ["PATH"] = os.pathsep.join([bundled, *(p for p in parts if p != bundled)])
+
 
 def _run_install_cmd(cmd: list[str], label: str) -> bool:
     print(f"[setup] Installing {label} via: {' '.join(cmd)}")

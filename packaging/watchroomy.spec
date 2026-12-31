@@ -124,7 +124,7 @@ if sys.platform == "darwin":
             "CFBundleShortVersionString": APP_VERSION,
             "CFBundleVersion": APP_VERSION,
             "LSMinimumSystemVersion": "11.0",
-            "LSUIElement": True,
+            "LSUIElement": False,
             "NSHighResolutionCapable": True,
         },
     )

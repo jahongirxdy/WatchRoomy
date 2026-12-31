@@ -104,10 +104,10 @@ def _verify_macos_bundle() -> None:
     assert plist_path.is_file(), f"Missing Info.plist at {plist_path}"
     with plist_path.open("rb") as fh:
         info = plistlib.load(fh)
-    assert info.get("LSUIElement") is True, f"Expected LSUIElement=True in Info.plist, got {info.get('LSUIElement')!r}"
+    assert info.get("LSUIElement") is False, f"Expected LSUIElement=False in Info.plist, got {info.get('LSUIElement')!r}"
     subprocess.run(["plutil", "-lint", str(plist_path)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app_bundle)], check=True)
-    print("[verify] macOS Info.plist (LSUIElement=True) and codesign OK")
+    print("[verify] macOS Info.plist (LSUIElement=False) and codesign OK")
 
 
 def _verify_linux_shortcut(binary: Path) -> None:

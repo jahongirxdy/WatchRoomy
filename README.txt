@@ -67,6 +67,9 @@ Step 3 — Invite your friend:
       Cloudflare Quick Tunnel automatically and copies your public
       https://...trycloudflare.com link.
       (You can also manage it in "Console", or pass --no-tunnel.)
+      Keep the host room tab open for direct WebRTC movie sharing. On
+      the guest screen, Status shows the active transport. If the peer
+      connection fails, the player uses the existing HTTP stream.
   - Same Wi-Fi only (direct LAN, no tunnel):
       Start with --host 0.0.0.0 --no-tunnel:
         * Windows: start.bat --host 0.0.0.0 --no-tunnel

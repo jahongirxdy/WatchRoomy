@@ -8,9 +8,11 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import AsyncIterator, Callable
@@ -110,6 +112,7 @@ class MediaInfo:
     embedded_subtitles: list[EmbeddedSubStream] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     is_remuxed: bool = False
+    stream_id: str = field(default_factory=lambda: secrets.token_hex(12))
 
     @property
     def source_type(self) -> str:
@@ -129,6 +132,7 @@ class MediaInfo:
     def to_public_dict(self) -> dict[str, object]:
         return {
             "source_type": "local",
+            "stream_id": self.stream_id,
             "filename": self.filename,
             "file_size": self.file_size,
             "container": self.container,
@@ -540,7 +544,7 @@ def remux_to_mp4(
 
     cache_hash = compute_movie_cache_hash(movie_path, audio_index=audio_index)
     out_path = cache_dir / f"{cache_hash}.mp4"
-    tmp_path = cache_dir / f"{cache_hash}.tmp.mp4"
+    tmp_path = cache_dir / f"{cache_hash}.{secrets.token_hex(8)}.tmp.mp4"
 
     if out_path.is_file() and out_path.stat().st_size > 0:
         try:
@@ -588,16 +592,19 @@ def remux_to_mp4(
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",
         bufsize=1,
         **hidden_subprocess_kwargs(),
     )
+    recent_output: deque[str] = deque(maxlen=32)
     last_printed_pct = -1
     try:
         if proc.stdout:
             for line in proc.stdout:
                 line = line.strip()
+                recent_output.append(line)
                 if line.startswith("out_time_us="):
                     val = line.split("=", 1)[1]
                     if val.isdigit():
@@ -613,11 +620,11 @@ def remux_to_mp4(
                         on_progress(100)
                     sys.stdout.write("\r[remux] Progress: 100%\n")
                     sys.stdout.flush()
-        stderr_out = proc.stderr.read() if proc.stderr else ""
         ret = proc.wait()
         if ret != 0:
             tmp_path.unlink(missing_ok=True)
-            raise MediaError(f"ffmpeg remux failed (exit {ret}): {stderr_out.strip()}")
+            detail = "\n".join(recent_output)
+            raise MediaError(f"ffmpeg remux failed (exit {ret}): {detail}")
     except Exception:
         if proc.poll() is None:
             proc.terminate()

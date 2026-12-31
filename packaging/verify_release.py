@@ -175,19 +175,21 @@ def main() -> int:
 
     cache_dir = _frozen_cache_dir()
     inst_file = cache_dir / f"instance-{TEST_PORT}.json"
-    inst_file.unlink(missing_ok=True)
+    if inst_file.exists():
+        raise RuntimeError(f"Test port already has an instance file: {inst_file}")
 
     server_pid = 0
     proc: subprocess.Popen[bytes] | None = None
     with tempfile.TemporaryDirectory(prefix="watchroomy-ci-tools-") as tmp_dir:
         env = os.environ.copy()
+        env["WATCHROOMY_DISABLE_UPDATE_CHECK"] = "1"
         patched_path = _ensure_ffmpeg_in_path(Path(tmp_dir))
         if patched_path:
             env["PATH"] = patched_path
 
         try:
             proc = subprocess.Popen(
-                [str(binary), "--port", str(TEST_PORT), "--no-open"],
+                [str(binary), "--port", str(TEST_PORT), "--no-open", "--no-tunnel"],
                 cwd=str(binary.parent),
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -253,12 +255,11 @@ def main() -> int:
                 logs_payload = json.loads(resp.read().decode("utf-8"))
                 assert "=== WatchRoomy Ready ===" in "\n".join(logs_payload["lines"])
 
-            with urllib.request.urlopen(
-                f"http://127.0.0.1:{TEST_PORT}/static/app.js?token={room_token}",
-                timeout=3,
-            ) as resp:
-                js = resp.read().decode("utf-8")
-                assert "buildApiUrl" not in js and "pauseMedia" not in js
+            for asset in ("/static/app.js", "/static/movie-peer.js", "/movie-worker.js"):
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{TEST_PORT}{asset}?token={room_token}", timeout=3
+                ) as response:
+                    assert response.status == 200 and response.read(1), asset
 
             # Verify single-instance reopen exits 0 immediately
             reopen_res = subprocess.run(

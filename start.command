@@ -39,8 +39,8 @@ if [[ -z "$PYTHON_BIN" ]]; then
   exit 1
 fi
 
-"$PYTHON_BIN" launch.py "$@"
-STATUS=$?
+STATUS=0
+"$PYTHON_BIN" launch.py "$@" || STATUS=$?
 if [[ "$STATUS" -ne 0 ]]; then
   echo ""
   read -r -p "Press Enter to close..." _

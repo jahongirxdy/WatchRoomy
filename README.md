@@ -23,7 +23,7 @@ Only the host runs **WatchRoomy**—guests join directly in their browser using 
 
 | Capability | How It Works |
 | --- | --- |
-| **Zero Video Re-encoding** | Serves local files directly via async HTTP `Range` requests (`206 Partial Content`), or performs an optional lossless video stream-copy remux (`-c:v copy`, stereo AAC audio fallback, `-movflags +faststart`) without altering your source file. |
+| **Zero Video Re-encoding** | Streams the selected file over WebRTC or serves it via async HTTP `Range` requests (`206 Partial Content`), or performs an optional lossless video stream-copy remux (`-c:v copy`, stereo AAC audio fallback, `-movflags +faststart`) without altering your source file. |
 | **YouTube & Shared Queue** | Paste any YouTube link or search YouTube directly in-app (no API key required) from either the host or guest browser. Includes a shared **Up Next** queue with auto-advance, per-viewer YouTube Quality & CC controls, and `Lock Controls` support (guests can still add to queue while locked). |
 | **Client-Side Subtitles** | For local movies, loads `.srt` and `.vtt` via `--sub`, `--extract-subs` (extracts text tracks from MKV/MP4), or drag-and-drop upload (up to 5 MB). Auto-detects UTF-8, CP1251, Windows-1252, and Latin-1, sanitizes cue styling, and supports live `±0.5s` timing offsets. |
 | **Authoritative Sync** | 3-ping RTT clock calibration, smooth playback-rate drift nudging (`0.96x` / `1.04x`), automatic hard seeks when drift exceeds 2s, buffering indicators, host control lock, and reconnect recovery. |
@@ -36,7 +36,7 @@ Only the host runs **WatchRoomy**—guests join directly in their browser using 
 
 ### Option A: Packaged Releases (Recommended)
 
-Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest)**—Python and all dependencies are bundled:
+Grab the latest build from **[GitHub Releases](https://github.com/jahongirxdy/WatchRoomy/releases/latest)**—Python, the application libraries, and cloudflared are bundled. The launcher checks for FFmpeg separately.
 
 | OS | Package | Notes |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 2. WatchRoomy starts the local server and opens your **Host URL** in your default browser.
 3. Click **Add Movie** (opens your OS native file picker, or **Browse Folder** to pick in-browser) and select a local video file.
    - If the container or audio needs browser compatibility (e.g., MKV or AC-3/DTS 5.1 audio), WatchRoomy extracts embedded text subtitles and runs a lossless video stream-copy remux automatically.
-4. Click **Invite** in the top bar—WatchRoomy auto-starts the **Cloudflare Quick Tunnel** and copies a public `https://*.trycloudflare.com/?token=...` invite link that works for friends anywhere (laptop or phone).
+4. Click **Invite**. Once WatchRoomy can reach the room through its public address, share the copied guest link with your friends. Keep the host running while they watch.
 
 ### CLI Examples
 
@@ -96,6 +96,12 @@ On first interactive launch from source, WatchRoomy offers (`Y/N`) to create a D
 ---
 
 ## Remote Sharing
+
+### Direct movie sharing
+
+Keep the host room tab open while guests watch. On HTTPS invitation links and localhost, each guest first tries a WebRTC data channel to the host browser. The player requests byte ranges as it plays or seeks. The host reads those ranges from the selected local stream, preserving its video quality. Each guest uses a separate connection and consumes host upload bandwidth.
+
+The tunnel still carries invitations, signaling, chat, subtitles and playback controls. WebRTC uses Google’s public STUN service for connection discovery. If the host tab is unavailable, the browser lacks support, or the network blocks the direct connection, playback uses the existing HTTP stream over the invitation link. Open **Status** to see the active transport. To test on one computer, open the guest link in a private window so the guest has separate room cookies.
 
 ### Option 1: Cloudflare Quick Tunnel (Auto-Enabled by Default)
 
@@ -157,9 +163,11 @@ Append `/?token=<room_token>` (or `&host=<host_token>` for yourself) to your `ht
 Build a release package locally for your current OS:
 
 ```bash
-pip install pyinstaller
+python -m pip install -r packaging/requirements-build.txt
 python packaging/build.py --version 1.1.0
 ```
+
+Use **Actions → Build and Release WatchRoomy → Run workflow** to test all three platforms before tagging. Download each job’s artifacts and try installation, playback, and shutdown on a clean machine. Tagged releases also include a SHA-256 checksum file.
 
 Artifacts are written to `dist/release/`. Pushing a `v*` tag triggers [the GitHub Actions release workflow](.github/workflows/release.yml) to build Windows, macOS, and Linux packages and publish them to **GitHub Releases**:
 

@@ -52,9 +52,8 @@ def _prepare_bundled_cloudflared() -> Path:
             else:
                 item.unlink(missing_ok=True)
     target = BUNDLED_BIN_DIR / exe_name
-    if not target.is_file() or target.stat().st_size == 0:
-        print(f"[build] Downloading official {exe_name} for bundling...", flush=True)
-        download_cloudflared_binary(BUNDLED_BIN_DIR)
+    print(f"[build] Downloading and verifying pinned {exe_name} for bundling...", flush=True)
+    download_cloudflared_binary(BUNDLED_BIN_DIR)
     if sys.platform != "win32":
         target.chmod(0o755)
     print(f"[build] Bundling {exe_name} from {target}", flush=True)
@@ -227,7 +226,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    version = args.version.lstrip("v").strip() or "1.0.0"
+    version = args.version.strip().removeprefix("v")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        parser.error("Expected a release version such as 1.1.0")
     arch = _normalize_arch()
 
     runtime_py = PROJECT_ROOT / "app" / "runtime.py"
@@ -250,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     RELEASE_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["WATCHROOMY_VERSION"] = version
+    env["WATCHROOMY_BUNDLE_TUNNEL"] = "0" if args.skip_cloudflared_bundle else "1"
 
     try:
         if updated_runtime != original_runtime:

@@ -1,3 +1,4 @@
+import { moviePeers } from "/static/movie-peer.js";
 import { createIcon, setButtonIcon } from "/static/icons.js";
 import { parseVtt, SubtitleRenderer } from "/static/subs.js";
 
@@ -250,7 +251,6 @@ const state = {
   toastTimer: null,
   isScrubbing: false,
   subOffsetDebounce: null,
-  videoLoaded: false,
   ytUiTimerId: null,
   dragDepth: 0,
 };
@@ -526,7 +526,7 @@ function renderStatusCheck() {
   const lines = [
     `WebSocket:      ${wsOnline ? "Connected" : "Offline"} (${state.rttMs !== null ? `${Math.round(state.rttMs)} ms RTT` : "--"})`,
     `Buffer Ahead:   ${bufAhead.toFixed(1)}s`,
-    `Stream Source:  ${info ? (isYt ? "YouTube IFrame" : `${info.total_bitrate_mbps} Mbps local`) : "--"}`,
+    `Stream Source:  ${info ? (isYt ? "YouTube IFrame" : `${movieTransport} · ${info.total_bitrate_mbps} Mbps`) : "--"}`,
     `Container/Aud:  ${info ? (info.is_compatible ? "Browser-ready" : "Warnings present (check Media pill)") : "--"}`,
     `Client Decode:  ${codecStatus.ok ? "Supported" : "Warning"}`,
   ];
@@ -708,7 +708,13 @@ function updateMediaInfoUi(info) {
 }
 
 function renderUsers(users) {
+  const hadHost = state.users.some(user => user.is_host);
   state.users = Array.isArray(users) ? users : [];
+  moviePeer.prune(state.users);
+  if (!hadHost && !state.isHost && movieTransport === "HTTP" &&
+      state.mediaInfo?.source_type === "local" && state.users.some(user => user.is_host)) {
+    activateMediaSource(state.mediaInfo);
+  }
   usersCount.textContent = String(state.users.length);
   usersList.replaceChildren();
 
@@ -1354,7 +1360,29 @@ function detectYouTubeNativeSeek() {
   ytState.lastKnownAtMs = now;
 }
 
+let sourceGeneration = 0;
+let peerTimer;
+let movieTransport = "";
+let httpMovieUrl;
+const moviePeer = moviePeers(sendWs, useHttpMovie);
+
+function useHttpMovie() {
+  if (!httpMovieUrl || movieTransport === "HTTP") return;
+  ++sourceGeneration;
+  clearTimeout(peerTimer);
+  movieTransport = "HTTP";
+  moviePeer.stop();
+  startRemoteGuard();
+  videoEl.src = httpMovieUrl;
+  endRemoteGuardSoon();
+}
+
 function activateMediaSource(info, { cacheBust = false } = {}) {
+  const generation = ++sourceGeneration;
+  clearTimeout(peerTimer);
+  httpMovieUrl = null;
+  movieTransport = "";
+  moviePeer.stop();
   playbackErrorBanner.hidden = true;
   autoplayBanner.hidden = true;
   clearTimeout(ytState.autoplayTimer);
@@ -1401,7 +1429,26 @@ function activateMediaSource(info, { cacheBust = false } = {}) {
     ? `/api/video?token=${encodeURIComponent(initialRoomToken)}${bust}`
     : `/api/video${cacheBust ? `?v=${Date.now()}` : ""}`;
   startRemoteGuard();
-  videoEl.src = vUrl;
+  httpMovieUrl = vUrl;
+  const host = state.users.find(user => user.is_host);
+  if (!state.isHost && host && window.RTCPeerConnection && navigator.serviceWorker && crypto.randomUUID) {
+    movieTransport = "Connecting WebRTC";
+    videoEl.removeAttribute("src");
+    videoEl.load();
+    peerTimer = setTimeout(useHttpMovie, 5000);
+    moviePeer.open(host.client_id, info).then(url => {
+      if (generation !== sourceGeneration) return;
+      clearTimeout(peerTimer);
+      movieTransport = "Direct WebRTC";
+      startRemoteGuard();
+      videoEl.src = url;
+      endRemoteGuardSoon();
+    }).catch(() => {
+      if (generation === sourceGeneration) useHttpMovie();
+    });
+  } else {
+    useHttpMovie();
+  }
   endRemoteGuardSoon();
 }
 
@@ -1494,7 +1541,11 @@ function connectWebSocket(displayName) {
       return;
     }
 
+    if (ws !== state.ws) return;
     switch (msg.type) {
+      case "movie_signal":
+        moviePeer.handle(msg, state.isHost);
+        break;
       case "welcome": {
         state.joined = true;
         state.clientId = msg.client_id;
@@ -1534,16 +1585,8 @@ function connectWebSocket(displayName) {
         state.subtitles = msg.subtitles || [];
         state.subState = msg.sub_state || { active_id: null, offset_sec: 0 };
         renderSubtitleMenu();
+        activateMediaSource(msg.media_info);
         await loadSubtitleTrack(state.subState.active_id);
-
-        if (
-          msg.media_info &&
-          (!state.videoLoaded ||
-            (msg.media_info.source_type === "youtube" && msg.media_info.video_id !== ytState.currentVideoId))
-        ) {
-          state.videoLoaded = true;
-          activateMediaSource(msg.media_info);
-        }
 
         await applyServerState(msg.state, { forceSeek: true });
         runClockSync();
@@ -1594,7 +1637,6 @@ function connectWebSocket(displayName) {
 
       case "media_updated": {
         updateMediaInfoUi(msg.media_info);
-        state.videoLoaded = true;
         ytState.lastReportedDurVid = null;
         activateMediaSource(msg.media_info, { cacheBust: true });
         if (msg.media_info?.source_type !== "youtube") {
@@ -1680,6 +1722,8 @@ function connectWebSocket(displayName) {
   });
 
   ws.addEventListener("close", () => {
+    if (ws !== state.ws) return;
+    moviePeer.prune([]);
     stopIntervals();
     setConnectionStatus("offline");
     if (state.intentionalClose) {
@@ -1863,19 +1907,7 @@ function reloadVideoStream() {
     }
     return;
   }
-  const resumeAt = expectedPosition(state.roomState);
-  const vUrl = initialRoomToken
-    ? `/api/video?token=${encodeURIComponent(initialRoomToken)}&v=${Date.now()}`
-    : `/api/video?v=${Date.now()}`;
-  startRemoteGuard();
-  videoEl.src = vUrl;
-  videoEl.addEventListener(
-    "loadedmetadata",
-    () => {
-      applyServerState({ ...state.roomState, position: resumeAt, updated_at_ms: Date.now() }, { forceSeek: true });
-    },
-    { once: true }
-  );
+  activateMediaSource(state.mediaInfo, {cacheBust: true});
 }
 
 async function triggerHostRemux(btnEl = remuxBtn) {
@@ -1917,6 +1949,10 @@ videoEl.addEventListener("playing", () => {
 
 videoEl.addEventListener("error", () => {
   if (isYouTubeActive() || !videoEl.getAttribute("src")) return;
+  if (movieTransport === "Direct WebRTC") {
+    useHttpMovie();
+    return;
+  }
   const errCode = videoEl.error?.code;
   const info = state.mediaInfo;
   let title = "Video Playback Error";
@@ -2296,8 +2332,6 @@ function updateInviteButtonUi() {
     copyInviteBtn.title = "Copy public invite link (works anywhere, phones & laptops)";
   } else if (state.tunnelStarting) {
     copyInviteBtn.title = "Starting public invite link…";
-  } else if (state.lanGuestUrl) {
-    copyInviteBtn.title = "Click to start & copy public invite link (or same-Wi-Fi fallback)";
   } else {
     copyInviteBtn.title = "Click to start & copy public invite link (works anywhere)";
   }
@@ -2311,7 +2345,7 @@ function applyHostUrls(urls) {
   localHostUrlInput.value = urls.local_host_url || "";
 }
 
-async function waitForPublicTunnelUrl(timeoutMs = 45000) {
+async function waitForPublicTunnelUrl(timeoutMs = 150000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline && !state.intentionalClose) {
     const data = await refreshHostStatusAndTunnel();
@@ -2364,7 +2398,7 @@ copyInviteBtn.addEventListener("click", async () => {
   if (state.tunnelGuestUrl) {
     const copied = await copyTextToClipboard(state.tunnelGuestUrl);
     if (copied) {
-      flashInviteCopied("Copied Public", "Public invite link copied — works on any phone or Wi-Fi!");
+      flashInviteCopied("Copied Public", "Public invite link copied.");
     } else {
       openHostConsoleModal();
       showToast(`Public Invite URL: ${state.tunnelGuestUrl}`, 6000);
@@ -2389,25 +2423,14 @@ copyInviteBtn.addEventListener("click", async () => {
       }
     }
 
-    const { url, error } = await waitForPublicTunnelUrl(45000);
+    const { url, error } = await waitForPublicTunnelUrl();
     if (url) {
       const copied = await copyTextToClipboard(url);
       if (copied) {
-        flashInviteCopied("Copied Public", "Public invite link copied — works on any phone or Wi-Fi!");
+        flashInviteCopied("Copied Public", "Public invite link copied.");
       } else {
         openHostConsoleModal();
         showToast(`Public Invite URL: ${url}`, 6000);
-      }
-      return;
-    }
-
-    if (state.lanGuestUrl) {
-      const copied = await copyTextToClipboard(state.lanGuestUrl);
-      if (copied) {
-        flashInviteCopied("Copied Wi-Fi", "Public tunnel unavailable — copied same-Wi-Fi link instead.");
-      } else {
-        openHostConsoleModal();
-        showToast(`Same Wi-Fi URL: ${state.lanGuestUrl}`, 6000);
       }
       return;
     }

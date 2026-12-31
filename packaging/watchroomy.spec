@@ -41,13 +41,15 @@ except ImportError:
 datas = [
     (str(PROJECT_ROOT / "static"), "static"),
     (str(PROJECT_ROOT / "assets"), "assets"),
+    (str(PROJECT_ROOT / "LICENSE"), "licenses/WatchRoomy"),
+    (str(PROJECT_ROOT / "packaging" / "licenses"), "licenses"),
 ]
 
 binaries: list[tuple[str, str]] = []
 bundled_bin_dir = PROJECT_ROOT / "build" / "bundled_bin"
 for bin_name in ("cloudflared", "cloudflared.exe"):
     candidate = bundled_bin_dir / bin_name
-    if candidate.is_file():
+    if os.environ.get("WATCHROOMY_BUNDLE_TUNNEL") != "0" and candidate.is_file():
         binaries.append((str(candidate), "bin"))
 
 icon_path: str | None = None

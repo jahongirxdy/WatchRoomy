@@ -7,6 +7,9 @@ import re
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import TextIO
@@ -265,10 +268,31 @@ class TunnelManager:
             flush=True,
         )
 
+    def _verify_public_url(self, proc: subprocess.Popen[str], url: str) -> None:
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            with self._lock:
+                if self._proc is not proc or proc.poll() is not None:
+                    return
+            try:
+                with urllib.request.urlopen(url + "/", timeout=3):
+                    pass
+            except urllib.error.HTTPError as response:
+                with response:
+                    if response.code == 401 and response.headers.get("X-WatchRoomy") == "room":
+                        self._activate_public_url(proc, url)
+                        return
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+        with self._lock:
+            if self._proc is proc and proc.poll() is None:
+                self._error = "Public address could not reach WatchRoomy. Click Invite to request a new link."
+                proc.terminate()
+
     def _watch_proc(self, proc: subprocess.Popen[str]) -> None:
         last_line = ""
         pending_url: str | None = None
-        fallback_timer: threading.Timer | None = None
         try:
             if proc.stdout is not None:
                 for raw in proc.stdout:
@@ -278,28 +302,15 @@ class TunnelManager:
                     last_line = line
                     print(f"[cloudflared] {line}", flush=True)
                     match = TUNNEL_URL_RE.search(line)
-                    if match:
+                    if match and pending_url is None:
                         pending_url = match.group(0)
-                        if fallback_timer is not None:
-                            fallback_timer.cancel()
-                        fallback_timer = threading.Timer(
-                            3.0, self._activate_public_url, args=(proc, pending_url)
-                        )
-                        fallback_timer.daemon = True
-                        fallback_timer.start()
-                    elif pending_url and "Registered tunnel connection" in line:
-                        if fallback_timer is not None:
-                            fallback_timer.cancel()
-                            fallback_timer = None
-                        self._activate_public_url(proc, pending_url)
+                        threading.Thread(
+                            target=self._verify_public_url, args=(proc, pending_url), daemon=True
+                        ).start()
             rc = proc.wait()
         except Exception as exc:
             rc = -1
             last_line = str(exc)
-        finally:
-            if fallback_timer is not None:
-                fallback_timer.cancel()
-
         with self._lock:
             if self._proc is not proc:
                 return
@@ -311,7 +322,7 @@ class TunnelManager:
             self._public_url = None
             if not was_stopped:
                 if not had_url:
-                    self._error = last_line or f"cloudflared exited with code {rc}."
+                    self._error = self._error or last_line or f"cloudflared exited with code {rc}."
                 else:
                     self._error = f"Tunnel disconnected (exit code {rc})."
                 print(f"[tunnel] {self._error}", file=sys.stderr, flush=True)

@@ -265,7 +265,18 @@ class RoomManager:
             await self.send_error(client, "not_joined", "Send 'hello' with a valid display name first.")
             return
 
-        if msg_type == "rename":
+        if msg_type == "movie_signal":
+            target_id = data.get("to")
+            target = self.clients.get(target_id) if isinstance(target_id, str) else None
+            kind, value = data.get("kind"), data.get("value")
+            session = data.get("session")
+            if (target and target.joined and target.is_host != client.is_host
+                    and isinstance(session, str) and 0 < len(session) <= 64
+                    and isinstance(value, str) and len(value) <= 65536
+                    and (kind in ("ice", "close") or kind == ("answer" if client.is_host else "offer"))):
+                await self._send_safe(target, {"type": "movie_signal", "peer": client.client_id,
+                                               "session": session, "kind": kind, "value": value})
+        elif msg_type == "rename":
             await self._handle_rename(client, data)
         elif msg_type == "control":
             await self._handle_control(client, data)

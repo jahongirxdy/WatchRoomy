@@ -46,7 +46,7 @@ def _is_interactive_session() -> bool:
 
 def _launcher_cache_dir() -> Path:
     cache_dir = default_cache_dir(ROOT_DIR)
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     return cache_dir
 
 
@@ -54,6 +54,8 @@ def _setup_background_logging() -> tuple[Path | None, TextIO | None]:
     """Redirect stdout/stderr to a persistent log file when launched without a terminal."""
     try:
         log_path = _launcher_cache_dir() / "watchroomy.log"
+        if log_path.is_file() and os.name == "posix":
+            log_path.chmod(0o600)
         if log_path.is_file() and log_path.stat().st_size > MAX_LOG_BYTES:
             try:
                 tail = log_path.read_text(encoding="utf-8", errors="replace")[-65536:]
@@ -61,7 +63,8 @@ def _setup_background_logging() -> tuple[Path | None, TextIO | None]:
             except OSError:
                 log_path.unlink(missing_ok=True)
 
-        log_fh = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
+        log_fh = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1,
+                      opener=lambda path, flags: os.open(path, flags, 0o600))
         log_fh.write(f"\n=== WatchRoomy launch ({time.strftime('%Y-%m-%d %H:%M:%S')}) ===\n")
         log_fh.flush()
         try:
@@ -307,10 +310,12 @@ def ensure_virtualenv() -> Path:
         stderr=subprocess.DEVNULL,
         **hidden,
     )
-    if check.returncode != 0:
-        print("[setup] Installing WatchRoomy Python dependencies (first run only)...")
-        subprocess.run([str(vpy), "-m", "pip", "install", "--upgrade", "pip"], check=False, **hidden)
+    installed_lock = VENV_DIR / "watchroomy-requirements.txt"
+    requirements = REQUIREMENTS_FILE.read_bytes()
+    if check.returncode != 0 or not installed_lock.exists() or installed_lock.read_bytes() != requirements:
+        print("[setup] Installing pinned WatchRoomy dependencies...")
         subprocess.run([str(vpy), "-m", "pip", "install", "-r", str(REQUIREMENTS_FILE)], check=True, **hidden)
+        installed_lock.write_bytes(requirements)
 
     return vpy
 

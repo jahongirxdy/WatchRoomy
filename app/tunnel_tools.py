@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -15,7 +16,18 @@ from pathlib import Path
 
 from app.runtime import APP_VERSION, bundle_root, default_cache_dir, exec_root
 
-CLOUDFLARED_BASE_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download"
+CLOUDFLARED_BASE_URL = "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2"
+CLOUDFLARED_SHA256 = {
+    "cloudflared-darwin-amd64.tgz": "f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97",
+    "cloudflared-darwin-arm64.tgz": "9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3",
+    "cloudflared-linux-386": "ebd67ce26bd6853563b4c1d54ab08f9a48dae125a5de07fd3274c9e1dccc85a2",
+    "cloudflared-linux-amd64": "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2",
+    "cloudflared-linux-arm": "e175a36a85d351d0eb2078bd1f7b7b1ce65330644ab85ce30849244f4eb60010",
+    "cloudflared-linux-arm64": "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947",
+    "cloudflared-linux-armhf": "b27d4805874a1731e11ef0830a586e3bc522fd17530c3feecc897897fcb6d7ab",
+    "cloudflared-windows-386.exe": "017709a6d7e6bebb1e6691a0e856002a78ba1431531a31495ce85a04c69305b1",
+    "cloudflared-windows-amd64.exe": "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264",
+}
 _DOWNLOAD_LOCK = threading.Lock()
 
 
@@ -143,7 +155,12 @@ def download_cloudflared_binary(
         tmp_root = Path(tmp_dir)
         download_path = tmp_root / asset_name
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp, download_path.open("wb") as out_fh:
-            shutil.copyfileobj(resp, out_fh, length=256 * 1024)
+            digest = hashlib.sha256()
+            while chunk := resp.read(256 * 1024):
+                digest.update(chunk)
+                out_fh.write(chunk)
+        if digest.hexdigest() != CLOUDFLARED_SHA256[asset_name]:
+            raise RuntimeError(f"Checksum mismatch for {asset_name}")
 
         staged_bin = tmp_root / exe_name
         if is_tgz:

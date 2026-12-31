@@ -240,6 +240,7 @@ def create_app(
         if not _const_eq(provided_token, config.room_token):
             return PlainTextResponse(
                 "401 Unauthorized: Valid room token required (?token=...).",
+                headers={"X-WatchRoomy": "room"},
                 status_code=401,
             )
         return await call_next(request)
@@ -275,11 +276,19 @@ def create_app(
                 resp.delete_cookie(key=HOST_COOKIE, path="/")
         return resp
 
+    @app.get("/movie-worker.js")
+    async def movie_worker() -> Response:
+        return FileResponse(STATIC_DIR / "movie-worker.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache"})
+
     @app.api_route("/api/video", methods=["GET", "HEAD"])
     async def video_stream(request: Request) -> Response:
         active_info = room_manager.media_info
         if active_info is None or getattr(active_info, "source_type", "local") != "local":
             return Response(status_code=404, content="No local movie selected.")
+        stream_id = request.query_params.get("stream")
+        if stream_id and stream_id != active_info.stream_id:
+            return Response(status_code=409)
         return await stream_video_response(request, active_info.path, active_info.mime_type)
 
     @app.get("/api/youtube/search")
